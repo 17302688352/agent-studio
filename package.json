@@ -1,0 +1,10 @@
+{
+  "name": "agent-studio",
+  "private": true,
+  "packageManager": "pnpm@11.8.0",
+  "scripts": {
+    "dev:studio": "pnpm --filter @agent-studio/studio --fail-if-no-match run dev",
+    "typecheck": "pnpm -r run typecheck",
+    "build": "pnpm -r run build"
+  }
+}
