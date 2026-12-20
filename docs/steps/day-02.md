@@ -75,3 +75,172 @@ Uvicorn 解析 HTTP 请求，通过 `await app(scope, receive, send)` 调用应�
 验收时原 8200 服务已经启动，所以另用 `pnpm dev:api --port 18200` 验证根命令。两个实例的 `/`、`/health`、`/openapi.json` 均通过。根命令启动验证了实际 HTTP 服务，这一层由 TestClient 用例之外的检查覆盖。
 
 为什么 pnpm 能启动 Python 服务，工作区列表里却没有 API？根脚本可以调用 PATH 中的任何命令，Python 的解释器、依赖和锁文件由 uv 负责。前端开发者执行 pnpm install 时无需先安装 Python 依赖。
+
+## 02.2.1 后端环境变量与配置管理
+
+在 `apps/api` 执行 `uv add pydantic pydantic-settings`。将[空模板](../../apps/api/.env.example)复制为本机的 `.env`，已有文件则保留。实际密钥不写入模板、前端或提交。
+
+在 `src/agent_studio/config.py` 定义继承 BaseSettings 的 ArkSettings。统一前缀为 `ARK_`。把 .env 路径锚定在当前源文件所在的项目，避免启动目录影响结果。进程环境变量优先于本机文件，空值按未配置处理。
+
+| 环境变量 | 字段与约束 |
+| --- | --- |
+| ARK_API_KEY | api_key 使用 SecretStr，必填，缺失时报错 |
+| ARK_MODEL_ID | model_id 使用 str，必填，使用本账号已开通的模型或接入点标识 |
+| ARK_TIMEOUT_SECONDS | timeout_seconds 使用 float，默认 30 秒，必须大于 0 |
+
+只在调用模型的入口创建配置实例。缺少模型凭据时，配置校验应失败，API 的存活检查仍应可用。验收时检查路径、字段映射、超时转换、无效值与现有接口测试，不打印密钥，不发模型请求。
+
+验收结果见 [ArkSettings](../../apps/api/src/agent_studio/config.py)。在仓库根目录和 apps/api 下解析到同一配置路径。隔离进程中验证了默认超时 30 秒、浮点转换、非正数和非法文本拒绝、空值与缺失值处理、环境变量覆盖和密钥脱敏。禁用模型配置后，GET /health 仍返回 200。原接口测试通过。配置可读不代表方舟已授权。
+
+## 02.2.2 从 HTTP 理解模型调用
+
+先按[方舟 Chat Completions 文档](https://docs.volcengine.com/docs/ark/chat-api?lang=zh)使用北京地域的标准请求地址 `POST https://ark.cn-beijing.volces.com/api/v3/chat/completions`。结合[鉴权说明](https://docs.volcengine.com/docs/ark/base-url-and-authentication?lang=zh)区分四类数据。
+
+| 位置 | 内容 |
+| --- | --- |
+| HTTP 请求头 | Content-Type 为 application/json。Authorization 使用 Bearer 认证，仅在发送前从 SecretStr 获取真实值，禁止记录完整请求头 |
+| JSON 请求体 | model 取自配置，messages 按顺序保存消息，首次使用 stream=false |
+| 消息 | system 提供任务指令，user 提供本轮问题，assistant 保存模型回复，tool 携带工具执行结果并用 tool_call_id 关联请求 |
+| 客户端 | timeout_seconds 传给 HTTP 客户端，不写入消息或 JSON 请求体 |
+
+在 `apps/api/scripts/ark_chat.py` 中先写 `build_payload(model_id: str, question: str) -> dict[str, object]`，只组装请求体。02.2.3 中由调用方读取配置并发起真实请求，02.2.4 再检查回复、结束原因和用量。此阶段不新增 FastAPI 路由。
+
+两组输入验证了模型和问题映射、消息顺序、系统指令、布尔值和 JSON 序列化。脚本目录已统一为 scripts。
+
+## 02.2.3 通过异步 HTTP 客户端发送非流式请求
+
+在[方舟脚本](../../apps/api/scripts/ark_chat.py)中保留纯函数，另写异步入口 main。HTTPX2 已从 dev 移入运行依赖。用 async with 管理 AsyncClient 的连接，用 await 等待 post。传入 json 参数时客户端负责序列化和 Content-Type。只在请求头中调用 `get_secret_value()`，禁止打印凭据和请求头。
+
+在 `apps/api` 执行 `uv run --locked python scripts/ark_chat.py`。首次只发一条短问题，不自动重试。核对状态码和首条回复，失败时只记录状态码、错误码和请求 ID 等脱敏信息。普通非流式响应的 raise_for_status() 与 json() 均直接调用，不加 await。模块被导入时不应自动发送请求。
+
+首次由学习者执行，终端显示 HTTP 200 和一句 AI Agent 定义。脚本只打印了正文，无法从文字长度反推该次 Token 用量或结束原因。
+
+## 02.2.4 读取真实的非流式响应
+
+经授权，复用脚本中的问题、系统提示词、请求体构建函数和本机模型配置，向方舟另发一次请求。以下数据仅属于这次复测。HTTP 200，客户端从发起请求到收到完整响应约 1750 毫秒，未测首个 Token 耗时。
+
+| 字段 | 实测值 | 解释 |
+| --- | --- | --- |
+| object / model | chat.completion / deepseek-v4-1-flash-economy-261017 | 返回对象类别和模型标识 |
+| choices[0].message.role | assistant | 本次只有一个候选，正文在 message.content |
+| choices[0].finish_reason | stop | 该候选结束生成。需与 HTTP 状态码及业务结果分开看 |
+| usage.prompt_tokens | 52 | 本次模型输入，包括系统指令和问题 |
+| usage.prompt_tokens_details.cached_tokens | 0 | 输入中没有缓存命中 |
+| usage.completion_tokens | 57 | 输出总量，已含下面的推理用量 |
+| usage.completion_tokens_details.reasoning_tokens | 13 | 输出中的推理部分，不能重复累加 |
+| usage.total_tokens | 109 | 52 + 57。扣除推理后，非推理输出为 44 Token |
+
+根据[方舟 Chat Completions 协议](https://docs.volcengine.com/docs/ark/chat-api?lang=zh)，还要区分 length 截断、tool_calls 请求调用工具、content_filter 输出受限。工具调用请求本身不能证明工具已执行。后续每次模型调用只统计一次 usage，缺失时标为未知。
+
+按[方舟常规在线推理价目表](https://console.volcengine.com/ark/region%3Acn-beijing/docs/model-pricing)，若适用 DeepSeek-V4.1-Flash 经济版文本单价，本次无缓存命中，空闲时段估算为 (52 × 0.8 + 57 × 3.2) / 1,000,000 = 0.000224 元，高峰时段为 0.000448 元。此处只估算输入输出费用，实际扣费以账户账单为准。
+
+学习者完成打印逻辑后，将计时范围收窄到 `await client.post(...)`，并将缺失或为 null 的 Token 数显示为“未知”。使用 HTTPX2 MockTransport 做了三组离线检查，覆盖上表的用量、缺失 usage、明细为空。缓存命中 0 保留为 0。根目录 `pnpm test:api -q -W error` 通过 2 项接口测试。
+
+## 02.2.5 对照 OpenAI 兼容 SDK
+
+在 apps/api 执行 `uv add openai`，新建 scripts/ark_chat_sdk.py，保留原生脚本。通过 `from scripts.ark_chat import build_payload, display_tokens` 复用请求和显示逻辑。使用相同模型、系统指令、问题、超时和非流式设置。
+
+- [方舟兼容接入](https://docs.volcengine.com/docs/ark/compatible-with-openai-sdk?lang=zh)使用 `https://ark.cn-beijing.volces.com/api/v3` 作为 base_url。AsyncOpenAI 负责补齐路径、构造鉴权头、序列化请求、解析响应和映射 HTTP 异常。
+- [SDK 的重试机制](https://github.com/openai/openai-python#retries)默认会对部分错误最多重试两次。对照时显式设 max_retries=0。用 perf_counter 只包住 await 调用。SDK 耗时包括对象解析，两次生成耗时不能直接用于估算 SDK 开销。
+- 在 apps/api 执行 `uv run --locked python -m scripts.ark_chat_sdk`。确认返回类型、模型、正文、结束原因、耗时和可用的 Token 统计。允许两次输出不同。只打印选定字段，不输出凭据、完整响应或推理正文。
+
+预检使用 `uv run --locked --with openai` 临时加载 openai 3.74.1。以测试凭据和 MockTransport 在本机拦截请求，验证 POST 路径、Bearer 格式和 JSON 内容与原生调用一致。离线 200 样例解析为 ChatCompletion，429 样例抛出 RateLimitError，关闭重试后仅尝试一次。
+
+学习者安装依赖后，在 apps/api 执行 `uv run --locked python -m scripts.ark_chat_sdk`。真实方舟响应为 ChatCompletion，模型为 deepseek-v4-1-flash-economy-261017，角色 assistant，结束原因为 stop，耗时 1802 ms。输入 52、输出 64（含推理 22）、缓存命中 0，总量 116。与上次同题相比，推理增加 9，非推理输出从 44 变为 42，合计多 7。两次采样无法分离网络、模型和 SDK 各自的耗时。
+
+### 从脚本第 33 行跟读 SDK
+
+本机源码根目录为 `apps/api/.venv/Lib/site-packages/openai/`。以下行号对应 3.74.1，升级后按方法名查找。
+
+| 入口 | 要观察的行为 |
+| --- | --- |
+| `_client.py:916` 和 `resources/chat/chat.py:49` | chat 和 completions 是缓存属性。二者持有同一个底层客户端，访问属性不发请求 |
+| `resources/chat/completions/completions.py:3476` | 跳过类型重载，找到异步实现。转换请求参数，声明相对路径和 cast_to=ChatCompletion |
+| `_resource.py:34` 和 `_base_client.py:2547` | _post 绑定 client.post，后者将请求选项交给 request |
+| `_base_client.py:2241`、`:2123`、`:2293` | 构造请求，等待 HTTPX2 发送和接收，检查状态。429 进入 _make_status_error，映射为 RateLimitError |
+| `_response.py:270` 和 `_base_client.py:956` | 非流式 JSON 解析后按目标类型构造嵌套对象。对象类型不能保证有可展示的正文 |
+
+助手用测试凭据和离线传输层跟踪了[学习者的脚本](../../apps/api/scripts/ark_chat_sdk.py)，完整用量、无 usage、无用量明细和 429 四种情况均通过。每种只发送一次本地测试请求。apps/api 下 `uv lock --check --offline`、`uv sync --check --offline --locked` 和根目录 `pnpm test:api -q -W error` 均通过。未额外请求方舟。
+
+## 02.2.6 用 FastAPI 提供单轮对话
+
+目标是让前端只依赖自己的请求和响应契约。先用本地 `POST /api/chat` 练习单轮非流式调用。后续正式会话由建轮和 SSE 接口承接。当前没有鉴权，服务仅监听本机。
+
+1. 在 `src/agent_studio/chat.py` 定义 ChatRequest、TokenUsage、ChatResponse。请求只接收 question，去除首尾空白后不能为空。响应暴露 answer、model、finish_reason 和可为空的 usage。用量保留 prompt_tokens、completion_tokens、total_tokens 三个整数，未知用量用 null 表示。
+2. 将 build_payload 从原生脚本移到业务包，两个脚本从业务包导入。display_tokens 只用于终端。写异步函数 generate_reply，接收问题，按需读取 ArkSettings，调用 SDK 后显式映射返回字段。检查空 choices 和空正文，避免下标错误和虚假成功。不要在模块导入时读取必填凭据。
+3. 在 `main.py` 注册路由，由 FastAPI 处理[请求体](https://fastapi.tiangolo.com/tutorial/body/)和[响应模型](https://fastapi.tiangolo.com/tutorial/response-model/)，路由内直接 await。上游异常、超时和错误响应统一处理留到 02.2.7。
+
+### 第一项验收与第二项提示
+
+[chat.py](../../apps/api/src/agent_studio/chat.py) 中的三个模型已通过 16 项临时离线检查。ChatRequest 在去除首尾空白后接受 1 到 2000 个字符，拒绝缺失、null、空白和超长输入。TokenUsage 允许零，三个字段均拒绝负数。ChatResponse 支持省略 usage、显式传入 None 和嵌套用量，并能定位嵌套的非法值。根目录 `pnpm test:api -q -W error` 通过原有两项测试。未请求方舟。
+
+另用本机 SDK 的 CompletionUsage 实例验证，直接传给 ChatResponse 的 usage 字段会触发 `model_type` 校验错误。实现 `async def generate_reply(question: str) -> ChatResponse` 时，若有用量，显式取三个计数构造自己的 TokenUsage，若缺失则保留 None。将 `build_payload` 与 `ARK_BASE_URL` 移入 chat.py，由脚本导入。业务函数不打印、不启动事件循环，空候选和无有效正文时抛出明确异常。路由和真实请求留到第三项。
+
+### 第二项验收与第三项实操
+
+两个脚本都从 `agent_studio.chat` 导入 `build_payload` 和 `ARK_BASE_URL`。`generate_reply` 在函数内读取配置，异步调用 SDK，检查候选和正文后返回自己的 ChatResponse。用临时 `uv run --offline --locked python -B -` 脚本和 HTTPX2 MockTransport 在本机验证了正常回答、无 usage、空候选、null 正文、空字符串、空白正文、429 共 7 种情况。每种只尝试一次，客户端均已关闭。429 向上抛出 RateLimitError，HTTP 错误映射留到 02.2.7。根目录 `pnpm test:api -q -W error` 通过原有两个测试。未调用真实模型。
+
+注册前，8200 端口上的 Agent Studio API 只声明 `/` 和 `/health`。在 [main.py](../../apps/api/src/agent_studio/main.py) 导入 ChatRequest、ChatResponse 和 generate_reply，新增 `POST /api/chat`。参数类型决定 JSON 请求体的校验方式，返回类型决定响应模型。路由取出已校验的 question，await 业务函数并返回结果。
+
+### 第三项验收
+
+学习者在 [Swagger UI](http://127.0.0.1:8200/docs) 实测 `POST /api/chat`。全空白问题返回 422，有效问题返回 200，模型 deepseek-v4-1-flash-economy-261017，结束原因为 stop，输入 59、输出 65、合计 124 Token。助手核对了 8200 上的 [OpenAPI](http://127.0.0.1:8200/openapi.json)，路由及三个模型与当前源码一致，健康检查正常。通过 TestClient 和 `agent_studio.main.generate_reply` 调用记录验证缺失、全空白、超长三个输入均返回 422，错误位置为 body.question，业务函数调用 0 次。根目录 `pnpm test:api -q -W error` 通过原有两项测试。未额外请求方舟。
+
+## 02.2.7 异常处理、单次模型调用超时与自动化测试
+
+改动前的临时离线实验在真实 FastAPI 路由下替换 SDK 的 create 方法。注入 APITimeoutError 或 RateLimitError，两次都得到 500。把配置设为 0.1 秒，替换方法异步等待 0.25 秒后成功，接口返回 200。该替身绕过网络，只验证业务层尚无独立的等待期限，不能据此评价 SDK 网络超时。未更改本地配置。
+
+1. 先做超时。用 `asyncio.timeout` 包住单次 create 调用，保留 SDK 的网络超时与零重试。将 SDK 超时和本地等待到期归为 ModelTimeoutError，路由返回 504 和稳定的 MODEL_TIMEOUT 错误码。测试分别注入异常和真正挂起的协程，确保均不访问方舟。
+2. 再处理限流、连接故障、上游响应异常及空结果。区分本地校验、服务端配置与供应商故障，避免暴露上游原文、凭据和请求内容。
+3. 补齐 200、422、上游错误、脱敏和健康检查的自动化回归，核对 OpenAPI 与运行结果，再整理 STEP 02.2 提交。
+
+### 第一项验收
+
+学习者已在 [chat.py](../../apps/api/src/agent_studio/chat.py) 将 SDK 超时与本地等待超时映射为 ModelTimeoutError，在 [main.py](../../apps/api/src/agent_studio/main.py) 转为 504。`pnpm test:api -v -W error` 通过 3 项。仓库内 [test_chat.py](../../apps/api/tests/test_chat.py) 覆盖路由接收业务超时的场景。
+
+另用临时 HTTPX2 MockTransport 离线运行实际路由、业务函数和 openai 3.74.1。传输层 ReadTimeout 和 0.1 秒期限下的慢协程均得到 504 / MODEL_TIMEOUT。慢协程收到取消信号。两条路径均只尝试一次并关闭客户端。未访问方舟。临时实验尚未写入 pytest。
+
+### 第二项设计与待验收场景
+
+改造前，离线注入上游 401、403、429、503、连接失败、空候选和空白正文均得到 500。当前 OpenAPI 仅列出 200 和 422。拟在业务层把 SDK 故障转换为 ModelError 子类，保留异常链。在 HTTP 层注册单个 ModelError 处理器，用固定文案返回 `detail.code` 和 `detail.message`，保留 FastAPI 请求校验的 422 结构。第三项补全错误响应的 OpenAPI 声明和持久化测试。
+
+| 场景 | 业务码 | 本地 HTTP |
+| --- | --- | --- |
+| SDK 超时或本地等待到期 | MODEL_TIMEOUT | 504 |
+| 上游 429 | MODEL_RATE_LIMITED | 503 |
+| 上游 401、403 或 ArkSettings 校验失败 | MODEL_CONFIG_ERROR | 503 |
+| 连接失败或上游 5xx | MODEL_UNAVAILABLE | 503 |
+| 空候选、无正文或 SDK 响应校验异常 | MODEL_INVALID_RESPONSE | 502 |
+| 其他上游状态异常 | MODEL_UPSTREAM_ERROR | 502 |
+
+按具体异常到父类的顺序捕获。配置校验异常只在读取设置处转换。保留原始异常供受控排查，禁止向调用方回传异常原文。参考 [Python 异常匹配](https://docs.python.org/3.12/tutorial/errors.html)、[SDK 异常](https://developers.openai.com/api/reference/python/) 和 [FastAPI 自定义异常处理器](https://fastapi.tiangolo.com/tutorial/handling-errors/)。
+
+### 第二项七种上游故障验收
+
+`pnpm test:api -v -W error` 通过仓库内 3 项测试。另在 apps/api 使用临时 `uv run --locked --offline python -B -`，以 TestClient 请求实际路由，保留业务函数与 SDK，通过 HTTPX2 MockTransport 注入故障。使用测试配置，未读取真实密钥或请求方舟。
+
+- 上游 401、403 转为 503 / MODEL_CONFIG_ERROR，429 转为 503 / MODEL_RATE_LIMITED，503 和连接失败转为 503 / MODEL_UNAVAILABLE，空候选和空白正文转为 502 / MODEL_INVALID_RESPONSE。七项均核对完整 JSON、未回显测试凭据和上游原文、仅尝试一次并关闭客户端。
+- 额外验证了上游 400、两种超时、null 正文、异常配置、三种本地非法输入和离线 200 响应。以上临时检查均通过。HTTP 状态码当前由 main.py 映射表决定，exceptions.py 的同名类属性未使用，建议移除重复配置。
+
+### 第三项验收与测试分工
+
+学习者已移除异常类中的重复状态码。自动化测试由助手编写和运行，业务逻辑继续由学习者优先动手。测试依赖沿用现有环境，根目录执行 `pnpm test:api -v -W error` 和 `pnpm test` 均为 35 passed。
+
+| 测试文件 | 数量 | 验证目标 |
+| --- | ---: | --- |
+| [test_system.py](../../apps/api/tests/test_system.py) | 2 | 根路径和健康检查 |
+| [test_chat.py](../../apps/api/tests/test_chat.py) | 13 | 7 种业务异常和固定文案，5 种非法输入不触发业务调用，正常请求去除首尾空白并序列化 |
+| [test_chat_service.py](../../apps/api/tests/test_chat_service.py) | 16 | 以测试配置和 HTTPX2 MockTransport 执行 SDK 请求与解析，覆盖正常映射、可选用量、上游错误、两种超时、取消和无效响应 |
+| [test_openapi.py](../../apps/api/tests/test_openapi.py) | 4 | 请求约束、成功及校验错误契约、三种模型错误的实际响应和文档一致性 |
+
+首轮业务层测试得到 14 通过、2 失败。缺少 message 时触发 AttributeError，total_tokens 为负数时触发 ValidationError。在 [chat.py](../../apps/api/src/agent_studio/chat.py) 中先检查消息与文本，再仅对响应模型构造的 ValidationError 做转换。两个回归用例现均得到 502 / MODEL_INVALID_RESPONSE。读取配置时校验失败仍归为 503 / MODEL_CONFIG_ERROR。
+
+FastAPI 的全局异常处理器决定实际 HTTP 响应。路由的 `responses` 负责在 OpenAPI 中声明额外响应。[main.py](../../apps/api/src/agent_studio/main.py) 两处共同使用 ModelErrorResponse。改造前四项契约测试失败，补齐声明后全部通过。已核对运行中的 8200 服务，`/api/chat` 声明 200、422、502、503、504，`/health` 正常。真实模型调用沿用 02.2.6 的 Swagger 证据，本次回归未请求方舟。
+
+### 单轮调用复盘
+
+- **为什么分层测试？** 路由层替换业务函数，确认用户看到的错误码和文案。业务层保留 SDK、替换网络，确认上游 429 能够先转为限流异常。两层验证不同的失败位置。
+- **为什么要单测两种超时？** 网络读取超时与整次等待到期的触发机制不同。慢协程用例还检查本地等待是否被取消，远端是否停止计费需要供应商提供证据。
+- **为什么接口能返回 504，生成的前端类型却缺少它？** 异常处理器和 OpenAPI 声明可能不同步。契约测试同时检查声明和真实路由输出。
+
+STEP 02.2 单轮非流式调用阶段待提交。D02 计划中的真实流片段、工具请求和 Embedding 验证仍待完成。

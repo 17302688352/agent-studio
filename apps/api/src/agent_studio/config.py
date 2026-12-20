@@ -1,0 +1,20 @@
+from pathlib import Path
+
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+API_DIR = Path(__file__).resolve().parents[2]
+
+
+class ArkSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="ARK_",
+        env_file=API_DIR / ".env",
+        env_file_encoding="utf-8",
+        env_ignore_empty=True,
+        hide_input_in_errors=True,
+    )
+
+    api_key: SecretStr
+    model_id: str
+    timeout_seconds: float = Field(default=30.0, gt=0)
