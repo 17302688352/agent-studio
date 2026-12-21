@@ -1,0 +1,27 @@
+name: agent-studio
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+
+    environment:
+      POSTGRES_DB: agent_studio
+      POSTGRES_USER: studio_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+
+    ports:
+      - "127.0.0.1:55433:5432"
+
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -h 127.0.0.1 -U studio_admin -d agent_studio
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  pgdata:
