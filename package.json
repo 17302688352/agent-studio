@@ -6,7 +6,8 @@
     "dev:studio": "pnpm --filter @agent-studio/studio --fail-if-no-match run dev",
     "dev:api": "uv run --directory apps/api --locked uvicorn agent_studio.main:app --host 127.0.0.1 --port 8200 --reload",
     "test:api": "uv run --directory apps/api --locked pytest",
-    "test": "pnpm run test:api",
+    "test:studio": "pnpm --filter @agent-studio/studio --fail-if-no-match run test",
+    "test": "pnpm run test:api && pnpm run test:studio",
     "typecheck": "pnpm -r run typecheck",
     "build": "pnpm -r run build"
   }

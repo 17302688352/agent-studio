@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Agent Studio API"
 requires-python = ">=3.12"
 dependencies = [
+    "anyio>=4.16.0",
     "fastapi>=0.168.3",
     "httpx2>=2.18.1",
     "openai>=3.74.1",

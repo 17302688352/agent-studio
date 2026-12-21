@@ -243,4 +243,126 @@ FastAPI 的全局异常处理器决定实际 HTTP 响应。路由的 `responses`
 - **为什么要单测两种超时？** 网络读取超时与整次等待到期的触发机制不同。慢协程用例还检查本地等待是否被取消，远端是否停止计费需要供应商提供证据。
 - **为什么接口能返回 504，生成的前端类型却缺少它？** 异常处理器和 OpenAPI 声明可能不同步。契约测试同时检查声明和真实路由输出。
 
-STEP 02.2 单轮非流式调用阶段待提交。D02 计划中的真实流片段、工具请求和 Embedding 验证仍待完成。
+STEP 02.2 单轮非流式调用已提交（`e020119`）。D02 还要验证流式响应、工具请求和 Embedding。
+
+## 02.3.1 读取方舟流式响应
+
+先用独立脚本理解方舟发给后端的数据，再用异步生成器提取业务事件，最后练习 FastAPI 输出 SSE。D06 再把 SSE 订阅接入持久化 Turn。当前保留非流式 `POST /api/chat`。
+
+学习者在 apps/api 创建 `scripts/ark_chat_stream.py`，沿用 [SDK 脚本](../../apps/api/scripts/ark_chat_sdk.py) 的问题、配置和零重试策略。只在新脚本的请求字典覆盖 `stream=True` 并设置 `stream_options={"include_usage": True}`。用同一个 asyncio.timeout 覆盖创建和消费流，保持客户端与流的上下文直到读完。
+
+- 从调用 create 前用 perf_counter 计时。分别记录第一个 SDK 片段、第一段含非空白字符的正文、流正常读完三个时间点，均减去同一起点。片段数量不能代替 Token 数。
+- 先收集 chunk.usage，再判断 choices。保留最后一次非空用量和结束原因，遇到 finish_reason 继续读。只输出 delta.content，保留空格与换行，不输出推理正文、凭据或整个片段。缺失值记为未知。
+- 在 apps/api 执行 `uv run --locked python -m scripts.ark_chat_stream`，观察增量输出并核对三个时间、结束原因和 Token。一次真实调用会消耗额度。
+
+预检使用本机 openai 3.74.1 和 HTTPX2 MockTransport，在内存中输入角色、两段正文、结束原因、仅含用量的五个 SSE 事件及结束标记。确认 AsyncStream 能迭代 ChatCompletionChunk，尾段 choices 可为空，流关闭后原请求体仍为非流式。该检查未调用方舟，实际模型的分片和用量仍待学习者验证。
+
+学习者已完成[流式脚本](../../apps/api/scripts/ark_chat_stream.py)并确认方舟实测成功，未提供本次终端数据。代码检查后修正两处细节。首段计时排除纯空白，实际打印保留原文。用同一 asyncio.timeout 覆盖创建和读取，并用 async with stream 确保提前退出时关闭响应。[两项回归](../../apps/api/tests/test_ark_chat_stream.py)先失败后通过，根目录 `pnpm test:api -q -W error` 共 37 passed。回归使用离线传输层，未重发付费请求。
+
+## 02.3.2 HTTP 流式传输与 SSE
+
+一个请求得到一份 HTTP 响应，正文可以分批到达。HTTP/1.1 可用 [chunked](https://www.rfc-editor.org/rfc/rfc9112.html#section-7.1) 传输长度未知的正文，HTTP/2 使用 [DATA 帧](https://www.rfc-editor.org/rfc/rfc9113.html#section-6.1)。HTTP 解码后交给应用的字节块大小仍可能变化。
+
+### 本机回环实验
+
+在 127.0.0.1 临时端口用 asyncio.start_server 提供合成的 HTTP/1.1 响应，设置 Content-Type 为 text/event-stream，Transfer-Encoding 为 chunked。使用本机 AsyncOpenAI 读取，并用同一组字节独立核对 SSE 事件数。服务已关闭，以下计数仅属于该实验。
+
+| 发送的 HTTP 正文块 | 载荷 | 到此完整的 SSE 事件累计数 |
+| --- | --- | ---: |
+| 1 | 事件开头直到“你”的第一个 UTF-8 字节 E4 | 0 |
+| 2 | BD A0 及第一条事件剩余部分，随后是“好”和 stop 两条事件 | 3 |
+| 3 | usage 和 [DONE] | 5 |
+
+HTTP 的零长度终止块另计。五条事件经 SDK 转换得到四个 ChatCompletionChunk，正文仅两段，拼成“你好”。finish_reason 表示候选结束，仍需读取用量。SDK 消费 [DONE] 后结束迭代。SSE 本身不定义 [DONE]。传输意外断开时，不能仅凭读循环结束就认定业务成功。
+
+### 源码与前端对应
+
+本机 openai 3.74.1 的 `_streaming.py` 从第 199 行读取响应字节，第 489 行把跨块字节拼成完整行，第 502 行按空行分发事件，第 224 行识别结束标记，其余数据解析为对象。前端使用 fetch POST 时应增量解码 UTF-8，缓存残行，按 [SSE 规范](https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation) 识别 CR、LF、CRLF 和事件边界。多个 data 行用换行拼接，冒号开头的是注释。拿到完整 data 后再按应用协议处理 JSON。
+
+D02 先练习 POST 直接读取流。D06 再分开 HTTP 建轮和 SSE 订阅，避免重连重复发起执行。流开始后若已发送 HTTP 200，后续故障需设计流内错误事件和客户端断流检测。
+
+## 02.3.3 用异步生成器交付业务事件
+
+在 [chat.py](../../apps/api/src/agent_studio/chat.py) 里新增 `stream_reply(question)`，保留现有单轮非流式接口和实验脚本。调用方使用 `async for` 拉取事件。第一次取值时才开始执行生成器，每次 yield 暂停并保留局部状态，下次取值时继续执行。前端可类比 TypeScript 的 async function* 和 for await...of。
+
+| 事件 | 字段 | 时机 |
+| --- | --- | --- |
+| ReplyDelta | type 为 delta，content 为原始非空字符串 | 正文到达立即交付，保留空格和换行 |
+| ReplyDone | type 为 done，model、finish_reason、usage | 流正常读完，已见有效正文且有结束原因，交付一次。usage 缺失为 None |
+
+先保存非空 usage，再处理 choices。收到 finish_reason 后继续读，保留上游原因，包括 length。纯空白回答、缺少结束原因时抛 ModelInvalidResponseError。异常或取消时不能在 finally 补发 done。消费方提前退出时应主动关闭生成器。SDK 网络超时与整次执行期限分开管理，避免在 yield 挂起期间误取消消费方。SSE 文本编码留给 02.3.4。
+
+学习者完成了生成器与事件模型。[流式业务测试](../../apps/api/tests/test_stream_reply.py) 复用 [conftest.py](../../apps/api/tests/conftest.py) 的离线配置与 HTTPX2 传输层，保留 SDK 实际解析。首批 14 项中 3 项失败，修正后补测等待中的截止时间与调用方主动取消。新增 16 项全部通过，根目录 `pnpm test:api -q -W error` 共 53 passed。本次未向方舟发送请求。
+
+- 首段到达即可消费。空格、换行、无用量和 length 结束原因均保留。异常断流不发 done，提前关闭或取消等待会释放连接。
+- 原来的 asyncio.timeout 跨过 yield，会取消正在处理片段的消费方。现在创建流、逐次取值共享同一个绝对截止时间，仅在等待上游时开启计时器。消费方的处理时间仍计入总预算，超期后恢复取值会抛出 ModelTimeoutError。
+- 上游在 HTTP 200 后返回错误事件，转换为 ModelUpstreamError。损坏的 JSON 转换为 ModelInvalidResponseError。下一步需要区分 HTTP 响应前后的错误。
+
+## 02.3.4 用 StreamingResponse 输出 SSE
+
+保留非流式路由。在 main.py 实现 `POST /api/chat/stream`，复用 ChatRequest。用异步生成器消费 stream_reply，配合 contextlib.aclosing 管理上游生成器。每个事件单独产出 `event: <type>\ndata: <JSON>\n\n`。JSON 使用 model_dump_json 排除 type，让正文换行保留为 JSON 转义。done 后无需额外发送 [DONE]。
+
+返回 StreamingResponse，media_type 为 text/event-stream，路由声明相同的 OpenAPI 媒体类型。已经提交的 HTTP 200 无法再改为 502/503/504，流内错误与取消处理在 02.3.6 完善。
+
+学习者已在 [main.py](../../apps/api/src/agent_studio/main.py) 实现三个函数，确认 curl 流式请求成功。本次未提供原始片段和用量，助手未重复请求方舟。运行中的 8200 已声明 text/event-stream。
+
+[SSE 测试](../../apps/api/tests/test_chat_sse.py) 新增 9 项，根目录 `pnpm test:api -q -W error` 为 62 passed。覆盖换行与引号转义、无用量、非法输入、OpenAPI、生成器提前关闭和 ASGI 时序。时序实验只替换 SDK 的 HTTP 传输，上游先发“你”，直到 ASGI 发出首个 delta 才返回“好”和用量。验证首段先行、单次 done、无推理正文、响应头及内容。仅检查最终拼接结果无法证明增量交付，ASGI 发送也不能证明浏览器已经绘制。
+
+## 02.3.5 浏览器消费 POST 流
+
+开发时从 [Studio](http://127.0.0.1:5176/) 调用相对路径 `/api/chat/stream`。[Vite 代理](../../apps/studio/vite.config.ts) 保留 /api 前缀，转到 127.0.0.1:8200。直连 8200 及经 5176 发送空白问题均为 422 / body.question，`pnpm build` 通过。此配置只用于开发，部署另配 Nginx。
+
+1. 在 apps/studio/src/chat-stream.ts 写与 Vue 无关的异步生成器。Fetch 发送 JSON，先检查 HTTP 状态、媒体类型和 body。TextDecoderStream 增量解码 UTF-8，保留未完整的帧，一次读取可产出零到多条事件。当前端点固定使用 LF 空行和单行 JSON，type 取自 event 行。保留正文原始空白，未见 done 就断流应报错。用 finally 释放 reader。
+2. 在 Vue 中通过 for await...of 消费，收到 delta 就追加，收到 done 保存模型、结束原因和可选用量，length 提示截断。发送中禁用重复提交，保留失败前已收到的正文。纯文本插值配合 white-space: pre-wrap。
+
+### 02.3.5-A 从网络字节读出事件
+
+学习者完成的 [chat-stream.ts](../../apps/studio/src/chat-stream.ts) 已从 Python 包移到 Studio。解码器处理被拆开的中文字符，缓冲区处理跨块空行，循环逐个取出同一块里的完整事件。收到 `done` 才算正常结束。提前退出时取消读取并释放锁。
+
+根目录 `pnpm test:studio` 通过 [13 项离线测试](../../apps/studio/tests/chat-stream.test.mjs)，涵盖逐字节分块、CRLF、多行 data、心跳、提前退出、缺失 done、损坏的事件和错误响应。测试使用本地字节流，不调用方舟。
+
+### 02.3.5-B 在浏览器观察模型响应
+
+[调试台](../../apps/studio/src/App.vue) 的两个视图共享[同一次运行](../../apps/studio/src/use-debug-run.ts)。对话预览拼接正文，事件流保留各条事件和到达时间。切换视图不会重新请求。每次发送仅传当前问题，下一次运行会替换当前记录。
+
+经授权从浏览器发送一次“请用两句话解释 AI Agent 和普通聊天机器人的区别。”，经 Vite、FastAPI 到达方舟，模型为 `deepseek-v4-1-flash-economy-261017`。
+
+| 浏览器观察点 | 实测 |
+| --- | --- |
+| 第一段非空白正文 | 1726 ms |
+| 最后一段正文 | 2474 ms |
+| done | 2481 ms，finish_reason 为 stop |
+| 事件 | 25 个 delta 和 1 个 done |
+| 模型用量 | 输入 59，输出 87，总计 146 Token |
+
+首段延迟从页面开始发送算起，包含代理、服务端处理、模型生成和网络传输。一个 delta 可以包含多个字，事件数无法推算 Token 用量，应读取 done 中的 usage。上游未提供用量时界面显示“—”。
+
+根目录 `pnpm test` 通过 62 项 API 和 13 项 Studio 测试，`pnpm typecheck` 与 `pnpm build` 通过。浏览器停止按钮调用 AbortController，本次真实请求正常结束。上游能否及时释放、HTTP 200 后如何传递流内错误留到 02.3.6 验证。
+
+## 02.3.6 流式异常与取消
+
+**A · 流内失败（已验收）**　学习者在 [main.py](../../apps/api/src/agent_studio/main.py) 的 `stream_sse()` 捕获 `ModelError`，复用业务错误码和公开提示。本地临时启动 Uvicorn，保留 SDK 和真实 HTTP 下行，仅在上游传输层注入超时。HTTP 200 后依次收到“你”“好”和 `error`（MODEL_TIMEOUT），无 done，未泄露原始异常。Studio 保留已收到的正文，记录错误终态。临时 Node 输入验证 error 后不再接收后续片段，`pnpm build` 通过。未请求方舟，未新增测试文件。
+
+**B · 取消与清理（已验收）**　此前复现了上游读取被取消后，异步关闭又在等待时被中断。学习者在 [stream_reply](../../apps/api/src/agent_studio/chat.py) 捕获 `CancelledError`，对已经创建的流和客户端依次使用 `anyio.move_on_after(2, shield=True)` 保护清理，最后重新抛出取消。每个资源各有两秒清理预算，模型生成不受保护。
+
+通过 `uv run --offline --locked --directory apps/api python -` 在临时进程启动 Uvicorn 和本地可控上游，使用真实 TCP 和 SDK，不请求方舟。观察 ASGI 写出事件、异步关闭完成、取消传播和上游连接结束。
+
+| 断开时机 | 服务端发出的 SSE 事件 | 观察结果 |
+| --- | --- | --- |
+| SDK 等待上游响应头 | 无 | 客户端关闭、取消传播、上游读到 EOF |
+| 已收到两段正文，正在等待下一段 | 两个 delta | 上游读到 EOF、流关闭、客户端关闭、取消传播 |
+
+两次均未写出额外的 done 或 error。此次验证直连 API，未验证代理转发取消或供应商停止计费。
+
+## 02.3.7 流式模块复盘
+
+沿用 02.3.5 的浏览器真实调用和 02.3.6-A 的本地超时记录，本轮仅复验取消与释放。已有测试文件保留，未新增或重复执行全量用例。
+
+| 面试追问 | 回答要点 |
+| --- | --- |
+| 如何证明是增量交付？ | 浏览器在 1726 ms 收到首段，2481 ms 收到 done。检查完成后的整段文本无法证明首段到达时间。 |
+| 为什么 HTTP 200 仍会失败？ | 响应头已发出，业务失败通过 error 表达。客户端收到 done 才确认成功，无终态断流按中断处理。 |
+| 为什么有 async with 还要保护清理？ | 退出上下文时的异步关闭也有等待点，可能再次被取消。只对清理设置有时限的保护，之后让取消继续传播。 |
+| 每次断开都要取消任务吗？ | 当前单轮 POST 的执行随请求结束。D06 持久化 Turn 将区分订阅连接和运行任务，支持重连，用户主动停止走显式取消。 |
+
+D02 剩余两项为 02.4 验证模型发出工具调用、服务端执行并回填结果，02.5 验证真实 Embedding 及维度。通用多轮 Agent Loop 在 D07 实现。

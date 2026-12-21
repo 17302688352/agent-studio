@@ -1,9 +1,20 @@
+from collections.abc import AsyncIterator
+from contextlib import aclosing
+
 from fastapi import FastAPI, Request, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from agent_studio.chat import ChatRequest, ChatResponse, generate_reply
+from agent_studio.chat import (
+    ChatRequest,
+    ChatResponse,
+    ReplyEvent,
+    generate_reply,
+    stream_reply,
+)
 from agent_studio.exceptions import ModelError
+
+from typing import Literal
 
 app = FastAPI(
     title="Agent Studio API",
@@ -46,6 +57,10 @@ MODEL_ERROR_RESPONSES: dict[str, tuple[int, str]] = {
 class ModelErrorDetail(BaseModel):
     code: str
     message: str
+
+
+class StreamError(ModelErrorDetail):
+    type: Literal["error"] = "error"
 
 
 class ModelErrorResponse(BaseModel):
@@ -92,3 +107,65 @@ async def health() -> dict[str, str]:
 )
 async def chat(body: ChatRequest) -> ChatResponse:
     return await generate_reply(body.question)
+
+
+def encode_sse(event: ReplyEvent | StreamError) -> str:
+    # 1. 获取事件类型
+    event_type = event.type
+
+    # 2. 将事件转换为 JSON 字符串，排除 type
+    data = event.model_dump_json(exclude={"type"})
+
+    # 3. 拼接 SSE 文本
+    return f"event: {event_type}\ndata: {data}\n\n"
+
+
+async def stream_sse(
+    question: str,
+) -> AsyncIterator[str]:
+    try:
+        async with aclosing(stream_reply(question)) as events:
+            async for event in events:
+                yield encode_sse(event)
+    except ModelError as exc:
+        # 1. 获取业务错误码
+        code = exc.code
+
+        # 2. 从 MODEL_ERROR_RESPONSES 获取安全提示信息
+        _, message = MODEL_ERROR_RESPONSES.get(
+            code,
+            MODEL_ERROR_RESPONSES["MODEL_ERROR"],
+        )
+
+        # 3. 构造 StreamError
+        error_event = StreamError(code=code, message=message)
+
+        # 4. 编码并 yield 错误事件
+        yield encode_sse(error_event)
+
+
+@app.post(
+    "/api/chat/stream",
+    tags=["Chat"],
+    summary="发送流式对话",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "description": "SSE 流式响应",
+            "content": {
+                "text/event-stream": {
+                    "schema": {"type": "string"},
+                }
+            },
+        }
+    },
+)
+async def chat_stream(body: ChatRequest) -> StreamingResponse:
+    return StreamingResponse(
+        stream_sse(body.question),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
