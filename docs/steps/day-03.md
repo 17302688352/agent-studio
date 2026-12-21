@@ -59,12 +59,42 @@ SELECT 1 - ('[1,0]'::vector <=> '[1,1]'::vector) AS cosine_similarity;
 - 容器内 psql 查到 agent_studio、studio_admin、PostgreSQL 17.12、vector 1.0.0。SQL 余弦相似度为 0.7071067811865475，与学习者结果一致。
 - 从宿主机用 uv 临时加载 asyncpg 0.32.0，经 55433 连接，执行只读事务，确认库名、角色和 vector_dims 返回 2，并关闭连接。未改项目依赖，未创建表。
 
-## 03.2 SQLAlchemy Async（待手写）
+## 03.2 SQLAlchemy Async（已验收）
 
 在 apps/api 下用 `uv add "sqlalchemy[asyncio]>=2.0,<2.1" asyncpg` 声明依赖。首次只读连通实验使用本地初始化账号，后续应用使用受限角色。用 uv 注入本地密码，避免把数据库密码重复写入方舟配置文件。
 
 1. 在 `src/agent_studio/database.py` 定义 `build_engine() -> AsyncEngine`。通过 [URL.create](https://docs.sqlalchemy.org/en/20/core/engines.html#sqlalchemy.engine.URL.create) 构造 postgresql+asyncpg 地址，读取 `os.environ["POSTGRES_PASSWORD"]`，调用 create_async_engine。另写一个接收 engine 的工厂函数，返回 async_sessionmaker。
-2. 在 `scripts/check_db.py` 创建一个 engine 与会话工厂。用 `async with` 管理一个会话，通过 `await session.execute(text(...))` 执行单条查询。用 `result.mappings().one()` 提取一行。会话退出后，在脚本的 finally 中执行 `await engine.dispose()`。
-3. 运行 `uv run --locked --env-file ../../infra/.env python -m scripts.check_db`。核对库名、角色、扩展版本、余弦值。避免打印口令或完整连接串。
+2. 在 [check_db.py](../../apps/api/scripts/check_db.py) 创建一个 engine 与会话工厂。用 `async with` 管理一个会话，通过 `await session.execute(text(...))` 执行单条查询。用 `result.one()` 提取恰好一行并按列顺序解包。会话退出后，在脚本的 finally 中执行 `await engine.dispose()`。
+3. 运行 `uv run --locked --env-file ../../infra/.env python -m scripts.check_db`。实测返回 agent_studio、studio_admin、PostgreSQL 17.12。扩展与余弦计算已在 03.1 验收。
 
 进程内共享 Engine 和会话工厂，每个独立并发任务单独创建 AsyncSession。短脚本退出释放连接池，长期运行的 API 在应用关闭时释放。参见 [SQLAlchemy 异步会话](https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html)。
+
+### 为什么只查数据也出现 ROLLBACK
+
+对现有脚本挂载临时 SQLAlchemy 事件监听，观察到 `connect → checkout → begin → SELECT → rollback → checkin → close → engine_disposed`。未修改脚本，未执行写操作。
+
+第一次 execute 按需取得连接并自动开始事务。日志中的 BEGIN (implicit) 是 SQLAlchemy 对事务开始的标记。result.one() 取出结果，事务仍然存在。退出 session 上下文时，未提交的事务被回滚，连接归还池中。这次只有 SELECT，没有丢失写入。脚本最后调用 dispose，池中空闲物理连接随之关闭。
+
+面试追问：如果查完 Agent 配置要等待模型生成 30 秒，是否还要占用连接？通常先取出必要数据，结束数据库事务并归还连接，再调用模型。保存运行结果时开启新的短事务，避免连接池被慢请求耗尽。
+
+## 03.3 ORM 与 Alembic（待手写）
+
+目标是为 D04 准备第一张 agents 表。SQLAlchemy 模型描述目标结构，Alembic 比较元数据与目标库，生成需要人工审阅的变更脚本。此步不用 create_all。
+
+1. 在 [database.py](../../apps/api/src/agent_studio/database.py) 抽取 `build_database_url(database: str) -> URL`。原 build_engine 传入 agent_studio，迁移命令显式指定目标库。同文件新增继承 DeclarativeBase 的 Base。
+2. 创建 `src/agent_studio/agents/__init__.py` 和 `agents/models.py`。手写 Agent 的 id、name、description、revision、created_at。模型使用 `Mapped` 和 `mapped_column`，服务端默认值写入数据库结构。revision 是业务并发版本，与 Alembic 迁移编号独立。
+3. 在 apps/api 运行 `uv add alembic` 和 `uv run --locked alembic init -t async migrations`。按 [Alembic 异步模板](https://alembic.sqlalchemy.org/en/latest/cookbook.html#using-asyncio-with-alembic) 配置 migrations/env.py，导入 Agent，让 `Base.metadata` 包含 agents。用 `context.get_x_argument(as_dictionary=True)["db"]` 读取目标库，离线与在线共用 URL 对象，不在 alembic.ini 保存口令。
+4. 在空的 agent_studio_migrations 库生成并[审阅迁移](https://alembic.sqlalchemy.org/en/latest/autogenerate.html)。确认 upgrade 只创建 agents、downgrade 只移除本次表。隔离库执行升级、回退一版、再次升级并检查结构一致，再向开发库应用升级。回退演练仅限隔离库。
+
+开始时只读核对了目标状态，agent_studio_migrations 尚不存在，开发库 public 下尚无 agents 或 alembic_version 表。
+
+### 生成首个迁移
+
+从 apps/api 运行，createdb 只在首次创建隔离库时执行。
+
+```powershell
+docker compose --env-file ../../infra/.env -f ../../infra/compose.yaml exec -T db createdb -U studio_admin agent_studio_migrations
+uv run --locked --env-file ../../infra/.env alembic -x db=agent_studio_migrations revision --autogenerate -m "create agents"
+```
+
+模型导入后先看生成文件，确认表名、列、可空性、默认值、主键和反向操作。若文件为空，优先检查模型是否注册到 Base.metadata 以及命令是否连接目标库。
