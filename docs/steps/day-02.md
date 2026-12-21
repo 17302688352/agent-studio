@@ -366,3 +366,29 @@ D02 先练习 POST 直接读取流。D06 再分开 HTTP 建轮和 SSE 订阅，�
 | 每次断开都要取消任务吗？ | 当前单轮 POST 的执行随请求结束。D06 持久化 Turn 将区分订阅连接和运行任务，支持重连，用户主动停止走显式取消。 |
 
 D02 剩余两项为 02.4 验证模型发出工具调用、服务端执行并回填结果，02.5 验证真实 Embedding 及维度。通用多轮 Agent Loop 在 D07 实现。
+
+## 02.4 第一次 Tool Calling
+
+02.3 已提交（`2486835`）。本步由学习者在 `apps/api/scripts/ark_tool_call.py` 手写一条非流式工具调用链路，沿用 [SDK 脚本](../../apps/api/scripts/ark_chat_sdk.py) 的配置、客户端和异步入口。先用一个问题验证 V1 依赖升级助手的第一个数据源。
+
+> 请使用工具查询 npm 上 vue 的 latest 当前指向哪个版本，只回答包名、版本和来源链接。
+
+1. 用 Pydantic 定义 `NpmLatestArgs`，`package` 限定为 `vue`、`vite`。用 `model_json_schema()` 生成函数参数声明，再用 `model_validate_json()` 校验模型生成的参数字符串。
+2. 声明只读工具 `get_npm_latest`。Python 用 httpx2 请求固定域名下的 `https://registry.npmjs.org/{package}/latest`，检查 HTTP 状态，只保留 name、version、source。已在本机直连 vue 端点确认 200 和所需字段。
+3. 首轮请求给出工具描述，检查一个 function 调用、名称和参数，再由 Python 执行。工具请求缺失、数量异常或名称不匹配时明确停止。本次不扩展多工具调度。
+4. 原有 messages 依次追加首轮 assistant 完整消息和 role 为 tool 的结果，`tool_call_id` 对应调用的 id，content 为结果 JSON 字符串。第二轮只总结，检查没有待执行调用、回答与 npm 版本和链接一致。参考[方舟函数调用文档](https://console.volcengine.com/ark/region%3Acn-beijing/docs/function-calling)。
+
+学习者在 apps/api 执行 `uv run --locked python -m scripts.ark_tool_call`，实际使用的问题为“Vue 现在最新的版本是什么？”。[工具脚本](../../apps/api/scripts/ark_tool_call.py) 首轮以 `tool_calls` 结束，模型选择 `get_npm_latest`，参数为 JSON 字符串。Pydantic 校验后 Python 查询 npm，得到当次 vue 版本 3.5.48 和来源链接。第二轮按调用 ID 回填结果，模型以 `stop` 结束，版本与工具结果一致。
+
+**证据边界**　工具只查询了 npm latest。实际问题没有要求返回链接，最终回答未附来源，给出的 Vue 2 维护日期与 Vue 3.6 状态也没有本次工具结果作为依据。需要稳定引用时可由应用直接展示工具返回的 source。检查后补充了单调用数量检查，防止多条调用只回填第一条，未重新请求模型。
+
+**面试追问：两轮模型调用就是 Agent Loop 吗？**　此脚本把第二次请求固定为总结，不再提供工具。D07 会让每轮模型根据最新历史决定下一步。每轮只追加一次 assistant，为每条调用按 ID 回填一条结果。没有工具且正常完成才返回最终正文。轮数、超时和停止条件由应用控制。
+
+## 02.5 文本向量与相似度（待手写）
+
+目标是比较语义相近和无关的文本。使用方舟[向量化文档](https://console.volcengine.com/ark/region%3Acn-beijing/docs/vectorization)中的多模态向量接口，只传文本。示例模型为 `doubao-embedding-vision-251215`，账号权限待实测。不要替换现有对话模型。
+
+1. 在 ArkSettings 增加可选的 `embedding_model_id`，对应 `ARK_EMBEDDING_MODEL_ID`。同步 .env.example 的空值，仅在向量脚本中要求有值。
+2. 在 `apps/api/scripts/ark_embedding.py` 复用 ArkSettings、ARK_BASE_URL 和一个 httpx2.AsyncClient。每段文本单独 POST 到 `/embeddings/multimodal`。同一文本相似度实验使用相同模型、维度和 instructions。
+3. 在 apps/api 执行 `uv run --locked python -m scripts.ark_embedding`。先获取第一条向量，成功后复用它并继续取另外两条。记录模型名、每条向量长度、前五个数和 usage.total_tokens。若无权限则停止，核对模型开通情况，必要时改用真实本地嵌入模型。
+4. 计算 A 与 B、A 与 C 的余弦相似度，预期语义更近的一对得分更高。保留实际结果，不设置固定阈值。D13 再做文本切分、入库和批量召回。

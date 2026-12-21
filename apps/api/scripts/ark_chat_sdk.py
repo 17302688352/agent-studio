@@ -6,6 +6,7 @@ from openai import AsyncOpenAI
 from agent_studio.chat import ARK_BASE_URL, build_payload
 from agent_studio.config import ArkSettings
 from scripts.ark_chat import display_tokens
+from scripts.ark_tool_call import TOOLS
 
 
 async def main() -> None:
@@ -13,7 +14,10 @@ async def main() -> None:
     settings = ArkSettings()
 
     # 2. 定义与之前完全相同的问题
-    question = "请用一句话解释什么是 AI Agent。"
+    question = (
+        "请使用工具查询 npm 上 vue 的 latest 当前指向哪个版本，"
+        "只回答包名、版本和来源链接。"
+    )
 
     # 3. 复用 build_payload()
     payload = build_payload(model_id=settings.model_id, question=question)
@@ -29,7 +33,7 @@ async def main() -> None:
         start = time.perf_counter()
 
         # 6. 调用 chat.completions.create()
-        completion = await client.chat.completions.create(**payload)
+        completion = await client.chat.completions.create(**payload, tools=TOOLS, tool_choice="auto")
 
         # 7. 结束计时
         elapsed = time.perf_counter() - start
