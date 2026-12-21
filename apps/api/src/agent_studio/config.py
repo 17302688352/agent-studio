@@ -18,3 +18,4 @@ class ArkSettings(BaseSettings):
     api_key: SecretStr
     model_id: str
     timeout_seconds: float = Field(default=30.0, gt=0)
+    embedding_model_id: str | None = None

@@ -384,11 +384,25 @@ D02 剩余两项为 02.4 验证模型发出工具调用、服务端执行并回�
 
 **面试追问：两轮模型调用就是 Agent Loop 吗？**　此脚本把第二次请求固定为总结，不再提供工具。D07 会让每轮模型根据最新历史决定下一步。每轮只追加一次 assistant，为每条调用按 ID 回填一条结果。没有工具且正常完成才返回最终正文。轮数、超时和停止条件由应用控制。
 
-## 02.5 文本向量与相似度（待手写）
+## 02.5 文本向量与相似度（已实测）
 
-目标是比较语义相近和无关的文本。使用方舟[向量化文档](https://console.volcengine.com/ark/region%3Acn-beijing/docs/vectorization)中的多模态向量接口，只传文本。示例模型为 `doubao-embedding-vision-251215`，账号权限待实测。不要替换现有对话模型。
+目标是比较语义相近和无关的文本。使用方舟[向量化文档](https://console.volcengine.com/ark/region%3Acn-beijing/docs/vectorization)中的多模态向量接口，只传文本。学习者已用 `doubao-embedding-vision-251215` 实测通过，沿用独立的对话模型配置。
 
 1. 在 ArkSettings 增加可选的 `embedding_model_id`，对应 `ARK_EMBEDDING_MODEL_ID`。同步 .env.example 的空值，仅在向量脚本中要求有值。
 2. 在 `apps/api/scripts/ark_embedding.py` 复用 ArkSettings、ARK_BASE_URL 和一个 httpx2.AsyncClient。每段文本单独 POST 到 `/embeddings/multimodal`。同一文本相似度实验使用相同模型、维度和 instructions。
 3. 在 apps/api 执行 `uv run --locked python -m scripts.ark_embedding`。先获取第一条向量，成功后复用它并继续取另外两条。记录模型名、每条向量长度、前五个数和 usage.total_tokens。若无权限则停止，核对模型开通情况，必要时改用真实本地嵌入模型。
 4. 计算 A 与 B、A 与 C 的余弦相似度，预期语义更近的一对得分更高。保留实际结果，不设置固定阈值。D13 再做文本切分、入库和批量召回。
+
+### 本次实测与面试复盘
+
+学习者执行 [ark_embedding.py](../../apps/api/scripts/ark_embedding.py)，三条文本各返回 1024 维，合计 127 Token。助手检查了请求、配置与余弦实现，未重复调用方舟。
+
+| 文本 | Token | 与 A 的余弦相似度 |
+| --- | ---: | ---: |
+| A 如何升级 Vue 项目的依赖版本？ | 43 | 基准 |
+| B 怎样更新前端项目中的 npm 包？ | 43 | 0.7661 |
+| C 如何制作一杯冰美式咖啡？ | 41 | 0.4096 |
+
+- **为什么比较方向？** 对非零向量，点积除以两个向量的长度之积，消除了长度缩放的影响。`zip(..., strict=True)` 可以及时发现维度不一致。
+- **分数能当概率吗？** 不能。这里 B 比 C 高 0.3565，说明这组候选的排序符合预期。A 和 C 都有“如何”，却表达不同的意图。生产阈值需用业务评测集校准。
+- **如何迁移到向量检索？** pgvector 的 `<=>` 返回余弦距离，等于 1 减余弦相似度，按距离升序取最近邻。维度相同也不代表不同模型的向量可以混用。后续记录模型、维度和指令版本。
