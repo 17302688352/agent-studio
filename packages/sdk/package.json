@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./agents": "./src/agents.ts",
     "./openapi": {
       "types": "./src/openapi.d.ts"
     }

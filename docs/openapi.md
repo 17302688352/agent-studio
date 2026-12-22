@@ -27,7 +27,7 @@ type Conflict = SaveResponse[409]['content']['application/json']
 
 [GitHub Actions](../.github/workflows/ci.yml) 在 push 和 pull_request 时按锁文件安装依赖，依次运行 `pnpm api:check`、`pnpm test`、`pnpm build`。测试步骤提供离线占位配置，无需生产凭据。当前 CI 没有启动 PostgreSQL，不覆盖迁移或 SQL 一致性。
 
-本地已验证冻结安装、契约检查、62 项后端测试、13 项前端测试和 Studio 构建。导出的 JSON 与运行中 API 的 /openapi.json 一致。推送后在 Actions 的 CI 工作流中核对对应提交的 verify 结果，远端 Ubuntu 运行尚待验证。
+本地已验证冻结安装、契约检查、62 项后端测试、13 项前端测试和 Studio 构建。导出的 JSON 与运行中 API 的 /openapi.json 一致。提交 `d11dfa2` 的 [GitHub Actions verify](https://github.com/17302688352/agent-studio/actions/runs/51088428826) 全部通过。
 
 **故障复盘** 在临时目录分别放入过期 JSON 和声明文件，两次检查均失败。再仅在内存中将请求字段 question 改成 prompt，Studio 的请求体触发 TS2353。前两次验证是否忘记生成，第三次验证生成后调用方能否继续编译。
 
