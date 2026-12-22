@@ -3,10 +3,10 @@ import { computed, ref } from 'vue'
 import { Button as TButton, Input as TInput, Textarea as TTextarea } from 'tdesign-vue-next'
 import { ApiError, createAgent, updateAgent, type Agent } from '@agent-studio/sdk/agents'
 
-const props = defineProps<{ agent?: Agent }>()
+const props = defineProps<{ agent?: Agent; initial?: { name: string; description: string } }>()
 const emit = defineEmits<{ saved: [agent: Agent]; cancel: []; busy: [value: boolean] }>()
-const name = ref(props.agent?.name ?? '')
-const description = ref(props.agent?.description ?? '')
+const name = ref(props.agent?.name ?? props.initial?.name ?? '')
+const description = ref(props.agent?.description ?? props.initial?.description ?? '')
 const saving = ref(false)
 const error = ref('')
 const touched = ref(false)
@@ -78,7 +78,18 @@ async function submit() {
 small { font-weight: 400; margin-left: 4px; color: var(--muted) }
 :deep(.t-input),
 :deep(.t-textarea__inner) {
-  border-radius: 8px;
+  border-radius: 10px;
+  border-color: transparent;
+  background: var(--canvas);
+  padding-inline: 13px;
+}
+:deep(.t-input) { height: 43px }
+:deep(.t-textarea__inner) { padding-block: 12px }
+:deep(.t-input:focus-within),
+:deep(.t-textarea__inner:focus) {
+  background: white;
+  border-color: #969799;
+  box-shadow: none;
 }
 :deep(.t-input__inner:focus-visible),
 :deep(.t-textarea__inner:focus-visible) {

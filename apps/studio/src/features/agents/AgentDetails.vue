@@ -4,7 +4,7 @@ import { ArrowLeft, CircleAlert, GitCommitHorizontal } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, getAgent, type Agent } from '@agent-studio/sdk/agents'
 import AgentForm from './AgentForm.vue'
-import AgentIcon from './AgentIcon.vue'
+import { coverFor } from './cover'
 
 const props = defineProps<{ id: string }>()
 const route = useRoute()
@@ -30,10 +30,10 @@ onUnmounted(() => controller.abort())
 
 <template>
   <main class="page">
-    <RouterLink class="back" :to="back"><ArrowLeft />Agents</RouterLink>
+    <RouterLink class="back" :to="back"><ArrowLeft />智能体</RouterLink>
     <template v-if="current">
       <div class="page-title">
-        <AgentIcon :id="current.id" />
+        <img alt="" :src="coverFor(current.id)" />
         <h1>{{ current.name }}</h1>
         <span class="push"><GitCommitHorizontal />r{{ current.revision }}</span>
       </div>
@@ -48,10 +48,14 @@ onUnmounted(() => controller.abort())
 </template>
 
 <style scoped>
-.page { max-width: 640px }
+.page { max-width: 670px }
 .back, .push { display: inline-flex; align-items: center; gap: 6px; color: var(--secondary) }
 .back:hover { color: var(--accent) }
-.page-title { margin-top: 32px; gap: 14px }
-.page-title h1 { font-size: 24px; overflow-wrap: anywhere }
+.page-title { margin-top: 22px; gap: 16px; position: relative; padding: 28px; min-height: 166px; isolation: isolate; align-items: flex-end; color: white; background: #162036; border-radius: 18px; overflow: hidden }
+.page-title img, .page-title::before { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 65% 47% }
+.page-title::before { content: ''; z-index: -1; background: linear-gradient(0deg,#08101dae,transparent 72%) }
+.page-title .push { color: white; line-height: 31px }
+@media (max-width: 600px) { .page-title { padding: 20px } }
+.page-title h1 { font-size: 24px; overflow-wrap: anywhere; text-shadow: 0 1px 4px #0005 }
 h2 { font-weight: 600; font-size: 16px; margin-bottom: 20px }
 </style>

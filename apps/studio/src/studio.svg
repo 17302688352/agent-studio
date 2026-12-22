@@ -1,5 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
-  <rect width="32" height="32" rx="9" fill="#5755d9"/>
-  <path d="M6 22 14.6 7.8Q16 5.4 17.4 7.8L26 22H21L16 13.3 11 22Z" fill="white"/>
-  <path d="M13.8 22 16 18.2 18.2 22Z" fill="white"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <defs><path id="petal" d="M24 1C31.5 1 35 10 31 17L26.5 24.5 24 20.5 27.5 14C30 9 28 5.2 24 5.2Z"/></defs>
+  <g fill="#171717">
+    <use href="#petal" transform="rotate(0 24 24)"/>
+    <use href="#petal" transform="rotate(30 24 24)"/>
+    <use href="#petal" transform="rotate(60 24 24)"/>
+    <use href="#petal" transform="rotate(90 24 24)"/>
+    <use href="#petal" transform="rotate(120 24 24)"/>
+    <use href="#petal" transform="rotate(150 24 24)"/>
+    <use href="#petal" transform="rotate(180 24 24)"/>
+    <use href="#petal" transform="rotate(210 24 24)"/>
+    <use href="#petal" transform="rotate(240 24 24)"/>
+    <use href="#petal" transform="rotate(270 24 24)"/>
+    <use href="#petal" transform="rotate(300 24 24)"/>
+    <use href="#petal" transform="rotate(330 24 24)"/>
+  </g>
 </svg>
