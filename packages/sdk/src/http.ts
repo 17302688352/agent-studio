@@ -5,7 +5,7 @@ export class ApiError extends Error {
 }
 
 export async function requestJSON<T>(url: string, options: {
-  method?: 'GET' | 'POST' | 'PATCH'
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT'
   body?: object
   signal?: AbortSignal
 } = {}): Promise<T> {

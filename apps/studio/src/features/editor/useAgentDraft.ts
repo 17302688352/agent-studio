@@ -1,0 +1,139 @@
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import {
+  ApiError, getAgent, getDraft, listModels, saveDraft,
+  type Agent, type Draft, type ModelOption,
+} from '@agent-studio/sdk/agents'
+
+interface Snapshot {
+  agent: Agent
+  draft: Draft | null
+  models: ModelOption[]
+}
+
+function defaults(snapshot: Snapshot): Draft {
+  return snapshot.draft ?? {
+    model_key: snapshot.models[0]?.key ?? '',
+    system_prompt: '',
+    max_tokens: 1024,
+  }
+}
+
+export function useAgentDraft(id: string) {
+  const saved = ref<Snapshot>()
+  const remote = ref<Snapshot>()
+  const draft = ref<Draft>({ model_key: '', system_prompt: '', max_tokens: 1024 })
+  const loading = ref(true)
+  const saving = ref(false)
+  const loadError = ref('')
+  const saveError = ref('')
+  const controller = new AbortController()
+  const model = computed(() => saved.value?.models.find(m => m.key === draft.value.model_key))
+  const validTokens = computed(() => {
+    const n = draft.value.max_tokens
+    return Number.isInteger(n) && n >= 1 && n <= 4096
+  })
+  const dirty = computed(() => {
+    if (!saved.value) return false
+    const original = defaults(saved.value)
+    return original.model_key !== draft.value.model_key ||
+      original.system_prompt !== draft.value.system_prompt ||
+      original.max_tokens !== draft.value.max_tokens
+  })
+  const valid = computed(() => !!model.value && !!draft.value.system_prompt.trim() && validTokens.value)
+  const canSave = computed(() => dirty.value && valid.value && !saving.value)
+  const payload = computed(() => ({
+    revision: saved.value?.agent.revision ?? 0,
+    draft: { ...draft.value, system_prompt: draft.value.system_prompt.trim() },
+  }))
+
+  async function read(): Promise<Snapshot> {
+    const { signal } = controller
+    const [agent, result, models] = await Promise.all([
+      getAgent(id, signal), getDraft(id, signal), listModels(signal),
+    ])
+    // 基本信息和草稿共用 revision，不能把不同修订的响应拼到一起。
+    if (agent.revision !== result.revision) throw new ApiError(409, '加载时数据已变更，请重试。')
+    return { agent, draft: result.draft, models }
+  }
+
+  function reset() {
+    if (saved.value) draft.value = { ...defaults(saved.value) }
+    saveError.value = ''
+  }
+
+  async function load() {
+    loading.value = true
+    loadError.value = ''
+    try {
+      saved.value = await read()
+      reset()
+    } catch (cause) {
+      const status = cause instanceof ApiError && cause.status
+      loadError.value = status === 404 || status === 422 ? '此智能体已归档或不存在' : '暂时无法加载配置，请重试'
+    } finally {
+      loading.value = false
+    }
+  }
+
+  async function save() {
+    if (!saved.value || !canSave.value || remote.value) return false
+    saving.value = true
+    saveError.value = ''
+    try {
+      const result = await saveDraft(id, payload.value)
+      saved.value.agent.revision = result.revision
+      saved.value.draft = result.draft
+      reset()
+      return true
+    } catch (cause) {
+      const status = cause instanceof ApiError && cause.status
+      if (status === 409) {
+        try {
+          remote.value = await read()
+        } catch {
+          saveError.value = '检测到版本冲突，暂时无法读取最新配置。已保留本地修改，请重试。'
+        }
+      } else if (status === 422) {
+        saveError.value = '配置未通过校验，请检查模型和生成参数。'
+      } else if (status === 404) {
+        saveError.value = '智能体已归档或不存在，请先复制提示词。'
+      } else {
+        saveError.value = '保存失败，已保留本地修改。请检查网络后重试。'
+      }
+      return false
+    } finally {
+      saving.value = false
+    }
+  }
+
+  // 只带入本地实际修改的字段。用户确认后更新编辑基线，仍需手动保存。
+  const merged = computed(() => {
+    if (!saved.value || !remote.value) return
+    const original = defaults(saved.value)
+    const latest = defaults(remote.value)
+    const local = draft.value
+    return {
+      model_key: local.model_key === original.model_key ? latest.model_key : local.model_key,
+      system_prompt: local.system_prompt === original.system_prompt ? latest.system_prompt : local.system_prompt,
+      max_tokens: local.max_tokens === original.max_tokens ? latest.max_tokens : local.max_tokens,
+    }
+  })
+
+  function resolveConflict(keepLocal: boolean) {
+    if (!remote.value || !merged.value) return
+    const next = keepLocal ? merged.value : defaults(remote.value)
+    saved.value = remote.value
+    draft.value = { ...next }
+    remote.value = undefined
+  }
+
+  watch(draft, () => { saveError.value = '' }, { deep: true })
+  onMounted(load)
+  onUnmounted(() => controller.abort())
+
+  return {
+    saved, draft, model, payload, validTokens, dirty, canSave,
+    load, loadError, loading, save, saveError, saving, reset,
+    remote, merged, resolveConflict,
+  }
+}

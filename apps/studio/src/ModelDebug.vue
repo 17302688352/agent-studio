@@ -110,8 +110,8 @@ onUnmounted(() => window.clearTimeout(feedbackTimer))
           </div>
           <div v-else-if="!question" class="welcome">
             <SignalArt />
-            <h2>开始一次对话</h2>
-            <p>输入问题或选择示例，实时查看模型的流式响应</p>
+            <h2>模型调试</h2>
+            <p>与默认模型单轮对话，此处不加载智能体草稿。</p>
             <div class="examples">
               <button v-for="example in examples" :key="example.label" :title="example.prompt" @click="edit(example.prompt)">
                 <component :is="example.icon" />{{ example.label }}<ArrowUpRight />

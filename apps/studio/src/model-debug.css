@@ -1,22 +1,22 @@
 @keyframes blink { to {opacity:.2} }
 .model-debug {
-  height:100%; display:flex; flex-direction:column; background:#f7f8fa;
-  --text:#1d2237; --muted:#737a90; --line:#e9eaf2;
-  main { width:100%; padding-inline:clamp(16px,2.2vw,36px) }
+  height:100%; display:flex; flex-direction:column; background:white;
+  --text:var(--ink);
+  main { width:100%; padding-inline:0 20px }
   .actions, .views, .card-head, .examples, .author, .compose-tools, .stream, .waiting, .response-actions, .hint { display:flex; align-items:center }
   textarea { font:inherit; color:inherit }
   button { gap:7px }
   button:disabled { opacity:.55 }
   button:enabled:hover { color:var(--accent) }
-  main { flex:1; min-height:0; padding-block:clamp(18px,3.1vh,34px); display:grid; grid-template-columns:minmax(0,1fr) clamp(324px,26vw,380px); gap:22px; grid-template-rows:minmax(0,1fr) }
-  .card { background:#fff; border:1px solid #e4e6ef; border-radius:18px; overflow:hidden; box-shadow:0 3px 10px #22255403,0 1px 3px #22255404 }
-  .card-head { height:63px; flex-shrink:0; border-bottom:1px solid var(--line); padding:0 24px; justify-content:space-between }
-  .conversation { display:flex; flex-direction:column }
-  .views { height:100%; gap:26px }
-  .views button { position:relative; height:100%; font-size:15px; font-weight:500; color:#747a8e; gap:8px }
-  .views button[aria-pressed=true] { color:var(--accent); font-weight:600 }
-  .views button[aria-pressed=true]::after { content:""; position:absolute; bottom:-1px; height:3px; left:0; right:0; background:var(--accent); border-radius:4px 4px 0 0 }
-  .count { font:12px ui-monospace,Consolas,monospace; background:#f1effd; padding:2px 6px; color:#6955c9; border-radius:6px }
+  main { flex:1; min-height:0; padding-block:20px; display:grid; grid-template-columns:minmax(0,1fr) clamp(324px,26vw,380px); gap:0; grid-template-rows:minmax(0,1fr) }
+  .card { overflow:hidden }
+  .card-head { height:60px; flex-shrink:0; padding:0 24px; justify-content:space-between }
+  .conversation { display:flex; flex-direction:column; min-height:0 }
+  .conversation .card-head { padding-inline:clamp(20px,2.5vw,40px) }
+  .views { height:100%; gap:5px }
+  .views button { height:36px; padding:0 12px; border-radius:10px; font-size:14px; color:var(--secondary) }
+  .views button[aria-pressed=true] { background:var(--canvas); color:var(--accent); font-weight:600 }
+  .count { font:12px ui-monospace,Consolas,monospace; padding:2px; color:var(--muted) }
   .actions { color:#656c83; font-size:13px; gap:15px }
   .actions svg { width:16px }
   .toggle-details, .close-details, .backdrop { display:none }
@@ -24,16 +24,16 @@
   .welcome { width:100%; margin:auto; text-align:center; padding:12px 0 26px }
   .welcome h2 { font-size:clamp(26px,2.25vw,34px); letter-spacing:-.025em; font-weight:650; margin:5px 0 10px; line-height:1.4 }
   .welcome p, .event-empty p { color:var(--muted); line-height:1.7; padding:0 14px }
-  .examples { justify-content:center; gap:12px; margin-top:26px }
-  .examples button { padding:12px 14px; border:1px solid #e4e5f0; border-radius:12px; color:#454963; box-shadow:0 2px 6px #21275206; gap:9px; background:white }
-  .examples button:hover { border-color:#b9aff8; background:#faf9ff; box-shadow:0 4px 14px #4937bc0e }
-  .examples svg:first-child { width:18px; height:18px; color:#ee9a32 }
+  .examples { justify-content:center; gap:10px; flex-wrap:wrap; margin-top:25px }
+  .examples button { padding:11px 14px; border-radius:11px; color:var(--ink); gap:8px; background:var(--canvas) }
+  .examples button:hover { background:#ebebe9 }
+  .examples svg:first-child { width:18px; height:18px; color:#cf782e }
   .examples button:nth-child(2) svg:first-child { color:#567fef }
-  .examples button:nth-child(3) svg:first-child { color:#8a58eb }
+  .examples button:nth-child(3) svg:first-child { color:#288775 }
   .examples svg:last-child { width:14px; color:#989db3; margin-left:4px }
   .compose-area { padding:14px clamp(20px,2.5vw,40px) 17px }
-  .composer { border:1px solid #d9d6ed; border-radius:17px; padding:17px 15px 13px 20px; box-shadow:0 4px 18px #453b850b,0 1px 4px #453b8507; transition:box-shadow .2s,border-color .2s }
-  .composer:focus-within { border-color:#9184ef; box-shadow:0 0 0 3px #eeebff,0 6px 19px #4937bc0d }
+  .composer { border-radius:18px; padding:18px; background:var(--canvas); max-width:880px; margin:auto }
+  .composer:focus-within { outline:1px solid #aaaeb4; background:#fbfbfa }
   textarea { outline:none; border:none; padding:0; resize:none; background:transparent; width:100%; display:block; font-size:15px; line-height:1.65; min-height:54px; max-height:140px; field-sizing:content }
   textarea::placeholder { color:#9599ad }
   .compose-tools { margin-top:10px; gap:14px; font-size:13px }
@@ -41,9 +41,9 @@
   .single { border-left:1px solid #e2e4eb; padding-left:14px; color:var(--muted); line-height:14px }
   .limit { margin-left:auto; color:#878da3; font-size:12px; font-variant-numeric:tabular-nums }
   .over { color:#c4384c }
-  .send.t-button { height:37px; padding:0 17px; border-radius:10px; color:#fff; border:none; background:linear-gradient(120deg,#795bf4,#5744de); box-shadow:0 3px 7px #5542d72b; font-weight:500 }
-  .send.t-button:disabled { opacity:.65; box-shadow:none }
-  .send.t-button:enabled:hover { color:#fff; background:linear-gradient(120deg,#846af5,#6754ec) }
+  .send.t-button { height:37px; padding:0 17px; border-radius:11px; color:white; border:0; background:var(--accent) }
+  .send.t-button:disabled { opacity:.38 }
+  .send.t-button:enabled:hover { color:white; background:var(--td-brand-color-hover) }
   .send .t-button__text { display:flex; gap:6px; align-items:center }
   .send svg { width:16px; stroke-width:2.3 }
   .hint { justify-content:center; gap:6px; font-size:12px; color:#8a8fa1; margin-top:13px }
@@ -51,7 +51,7 @@
   kbd { font-family:inherit }
   .messages, .events { padding:clamp(18px,2.6vw,40px); line-height:1.85; font-size:15px }
   .messages { padding-bottom:8px }
-  .user-message { margin-left:auto; background:#f0edff; color:#342d66; padding:12px 18px; width:fit-content; max-width:84%; border-radius:18px 18px 4px }
+  .user-message { margin-left:auto; background:var(--canvas); color:var(--ink); padding:12px 18px; width:fit-content; max-width:84%; border-radius:18px 18px 4px }
   .user-message, .answer { white-space:pre-wrap; overflow-wrap:anywhere }
   .author { font-size:15px; font-weight:650; gap:9px; letter-spacing:-.2px; margin:26px 0 9px }
   .author img { width:28px; height:28px }
@@ -73,7 +73,7 @@
   .event-row { display:grid; grid-template-columns:85px 53px minmax(0,1fr); gap:14px; padding:11px 0; align-items:start; border-bottom:1px solid var(--line) }
   time, code { font-family:ui-monospace,Consolas,monospace; overflow-wrap:anywhere }
   time { color:var(--muted) }
-  .event-row b { color:var(--accent); background:#f1effe; border-radius:6px; font-size:12px; text-align:center; font-weight:550 }
+  .event-row b { color:var(--accent); background:var(--hover); border-radius:6px; font-size:12px; text-align:center; font-weight:550 }
   .event-row .done { color:#1b8872; background:#e8f7f3 }
   .event-row .error { color:#b43345; background:#fff0f2 }
   @media(max-height:740px) {
@@ -86,8 +86,8 @@
   @media(max-width:1120px) {
     .close-details { display:inline-flex; width:30px; height:30px; color:#626882 }
     .details .card-head { padding:0 16px }
-    main { grid-template-columns:minmax(0,1fr); padding:16px }
-    .toggle-details { display:inline-flex; color:var(--accent); padding:6px; border-radius:8px; background:#f3f1ff }
+    main { grid-template-columns:minmax(0,1fr); padding:8px }
+    .toggle-details { display:inline-flex; color:var(--accent); padding:6px; border-radius:8px; background:var(--hover) }
     .details { display:none !important }
     .details.opened { display:flex !important; position:fixed; inset:6% 0 0 auto; width:min(355px,88vw); z-index:3; border-radius:17px 0 0 }
     .backdrop { display:block; position:fixed; inset:0; z-index:2; background:#1519394d }
@@ -95,12 +95,12 @@
   @media(max-width:620px) {
     main { padding:8px }
     .clear span, .examples svg:last-child, .hint { display:none }
-    .conversation .card-head { padding:0 15px; height:52px }
+    .conversation .card-head { padding:0 8px; height:52px }
     .actions { gap:12px }
-    .views { gap:16px }
-    .views button { font-size:14px; gap:5px }
+    .views { gap:0 }
+    .views button { font-size:13px; gap:5px; padding:0 8px }
     .welcome p { font-size:13px }
-    .welcome .art { height:108px }
+
     .examples { gap:6px; flex-wrap:wrap; margin-top:19px }
     .examples button { font-size:12px; padding:9px; gap:5px }
     .examples svg:first-child { width:15px; height:15px }

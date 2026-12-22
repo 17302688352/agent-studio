@@ -27,6 +27,7 @@ const data = ref<AgentPage>()
 const loading = ref(false)
 const failed = ref(false)
 const creating = ref(false)
+const editing = ref<Agent>()
 const initial = ref<{ name: string; description: string }>()
 const views = [
   { id: 'gallery', label: '画廊视图', icon: LayoutGrid },
@@ -177,7 +178,7 @@ onUnmounted(() => {
               <Ellipsis />
             </button>
             <div v-if="activeMenu === agent.id" class="popover">
-              <RouterLink :to="{ name: 'agent', params: { id: agent.id }, query: route.query }"><Pencil />编辑基本信息</RouterLink>
+              <button class="edit" @click="activeMenu = undefined; editing = agent"><Pencil />编辑基本信息</button>
               <button @click="confirmArchive(agent)"><Archive />归档</button>
             </div>
           </div>
@@ -194,6 +195,9 @@ onUnmounted(() => {
 
     <Modal v-if="creating" title="创建 Agent" :busy="busy" @close="creating = false">
       <AgentForm :initial="initial" @saved="created" @busy="busy = $event" @cancel="creating = false" />
+    </Modal>
+    <Modal v-if="editing" title="编辑基本信息" :busy="busy" @close="editing = undefined">
+      <AgentForm :agent="editing" @saved="editing = undefined; reload++" @busy="busy = $event" @cancel="editing = undefined" />
     </Modal>
     <Modal v-if="target" title="归档 Agent？" :busy="busy" @close="target = undefined">
       <p class="reason">「{{ target.name }}」将从列表中移除，已有配置会保留。</p>
@@ -235,7 +239,7 @@ strong { display: block; color: var(--ink); font-size: 15px; font-weight: 600 }
 .popover { position: absolute; z-index: 1; top: calc(50% + 18px); right: 8px; width: 164px; background: white; border-radius: 11px; padding: 5px; box-shadow: 0 4px 24px #19193317, 0 0 0 1px #1718290d }
 .popover > * { display: flex; width: 100%; align-items: center; justify-content: flex-start; padding: 9px 11px; gap: 10px; border-radius: 7px; font-size: 13px }
 .popover > *:hover { background: var(--hover) }
-.popover button { color: var(--danger) }
+.popover button:not(.edit) { color: var(--danger) }
 .popover .lucide { width: 15px; height: 15px }
 .reason { color: var(--secondary); overflow-wrap: anywhere; margin-bottom: 10px }
 footer { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 24px; color: var(--secondary); font-size: 13px }

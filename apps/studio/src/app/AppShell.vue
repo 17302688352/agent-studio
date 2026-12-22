@@ -42,7 +42,15 @@ function onShortcut(event: KeyboardEvent) {
 const docsUrl = import.meta.env.DEV ? 'http://127.0.0.1:8200/docs' : '/docs'
 const mode = import.meta.env.MODE
 const origin = location.origin
-const collapsed = ref(false)
+const sidebar = ref(false)
+const focusSidebar = ref(true)
+const collapsed = computed({
+  get: () => route.meta.focus ? focusSidebar.value : sidebar.value,
+  set(value: boolean) {
+    if (route.meta.focus) focusSidebar.value = value
+    else sidebar.value = value
+  },
+})
 const mobileOpen = ref(false)
 const environment = ref(false)
 const toggle = ref<HTMLButtonElement>()

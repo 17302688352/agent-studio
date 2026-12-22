@@ -16,7 +16,7 @@ const split = computed(() => {
   const u = usage.value
   if (!u?.total_tokens) return ''
   const ratio = 100 * u.prompt_tokens / u.total_tokens
-  return 'conic-gradient(#7258ed ' + ratio + '%, #50bdb0 0)'
+  return 'conic-gradient(#597ac1 ' + ratio + '%, #49a68d 0)'
 })
 </script>
 
@@ -68,49 +68,49 @@ const split = computed(() => {
 </template>
 
 <style scoped>
-.details { display:flex; flex-direction:column; font-variant-numeric:tabular-nums }
+.details { display:flex; flex-direction:column; font-variant-numeric:tabular-nums; background:var(--canvas); border-radius:19px }
 h2, h3 { display:flex; align-items:center; gap:9px; margin:0; font-size:15px; font-weight:600 }
 h2 { font-size:16px }
 h2 svg { color:var(--accent); width:19px }
 h3 svg { width:17px; color:#767d92 }
 .detail-scroll { overflow:auto; padding:0 24px; flex:1 }
 .summary { display:flex; align-items:center; gap:10px }
-.status { display:flex; align-items:center; gap:6px; padding:5px 10px; font-size:12px; border-radius:24px; color:#747b8d; background:#f3f4f8 }
+.status { display:flex; align-items:center; gap:6px; padding:5px 10px; font-size:12px; border-radius:24px; color:var(--secondary); background:white }
 .status i { width:6px; height:6px; background:currentColor; border-radius:50% }
 .complete { color:#138475; background:#e8f8f3 }
-.streaming { color:var(--accent); background:#efedff }
+.streaming { color:var(--accent); background:#e5eaf3 }
 .error { color:#bd4758; background:#fff0f1 }
 section { padding:clamp(18px, 3.1vh, 30px) 0 }
 section + section { border-top:1px solid var(--line) }
 .timings { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:16px }
-.timings div { padding:14px; border-radius:12px; background:#f5f3ff; font-size:12px; color:#777a91 }
-.timings div+div { background:#eff6ff }
+.timings div { padding:5px 0; font-size:12px; color:#777a91 }
+
 .timings span { display:flex; align-items:center; gap:5px; color:#54596d; font-size:13px; white-space:nowrap; margin-bottom:10px }
 .timings svg { width:15px; height:16px; color:var(--accent) }
-.timings div+div svg { color:#427ce5 }
+
 .timings b, .ring b { font-size:23px; color:var(--text); font-weight:600; margin-right:2px; line-height:1.2 }
 .line { display:flex; justify-content:space-between; align-items:center; gap:18px; font-size:13px; margin-top:17px }
 .line span { color:var(--muted); white-space:nowrap }
 .line strong { font-weight:500; overflow-wrap:anywhere; text-align:right; color:#373e54 }
 small { font-size:12px; font-weight:400; color:var(--muted) }
 .tokens { display:flex; align-items:center; gap:12%; margin-top:18px }
-.ring { width:clamp(92px,12vh,115px); aspect-ratio:1; border-radius:50%; padding:9px; background:#efeff8 }
-.ring div { width:100%; height:100%; background:white; border-radius:50%; display:grid; place-content:center; text-align:center; gap:2px }
+.ring { width:clamp(92px,12vh,115px); aspect-ratio:1; border-radius:50%; padding:9px; background:#e7e7e5 }
+.ring div { width:100%; height:100%; background:var(--canvas); border-radius:50%; display:grid; place-content:center; text-align:center; gap:2px }
 .ring b { font-size:20px; margin:0 }
 .legend { flex:1 }
 .legend .line { margin:0 }
 .legend .line + .line { margin-top:19px }
 .legend span, .protocol { display:flex; align-items:center; gap:6px }
 .legend svg { width:13px; height:13px; color:#999fb1 }
-.legend i { width:8px; height:8px; border-radius:3px; background:#7258ed; margin-right:2px }
-.legend .line+.line i { background:#50bdb0 }
-.endpoint { display:flex; align-items:center; gap:10px; font:13px ui-monospace, Consolas, monospace; background:#f6f7fa; border:1px solid #eff1f5; padding:11px 12px; margin:16px 0 18px; border-radius:9px }
+.legend i { width:8px; height:8px; border-radius:3px; background:#597ac1; margin-right:2px }
+.legend .line+.line i { background:#49a68d }
+.endpoint { display:flex; align-items:center; gap:10px; font:13px ui-monospace, Consolas, monospace; background:white; padding:11px 12px; margin:16px 0 18px; border-radius:9px }
 .endpoint b { font-size:11px; color:#147862; background:#dcf4eb; border-radius:5px; padding:4px 6px }
 .protocol svg { width:15px; height:15px; color:var(--accent) }
 @media(max-height:780px) and (min-width:901px) {
   section { padding:15px 0 }
   .timings, .tokens, .line { margin-top:12px }
-  .timings div { padding:11px }
+  .timings div { padding:0 }
   .ring { width:85px }
   .endpoint { margin:12px 0 }
 }
