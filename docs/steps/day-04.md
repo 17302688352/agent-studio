@@ -70,7 +70,7 @@ SELECT id, name, description, revision, created_at FROM public.agents WHERE id =
 
 运行中的 OpenAPI 声明了 AgentCreate、201 AgentRead 和 422。创建事务内 flush 取回数据库默认值并校验响应，退出 session.begin() 时提交，随后返回结果。请求级依赖负责释放 Session。未重复发送 POST。
 
-## 04.2 列表、分页与详情（待手写）
+## 04.2 列表、分页与详情（已验收）
 
 复用现有 router、service 和 schemas，不涉及表结构或权限变更。保留 GET 和 POST 共用的 /api/agents 前缀。
 
@@ -80,3 +80,49 @@ SELECT id, name, description, revision, created_at FROM public.agents WHERE id =
 4. 在 [Swagger](http://127.0.0.1:8200/docs) 用现有记录手动验收。若仍只有一行，每页 1 条时第一页返回创建的 Agent，第二页 items 为空但 total 保持 1。page=0 或 page_size=101 返回 422。详情用上方 UUID 预期 200，全零 UUID 预期 404，非 UUID 字符串预期 422。
 
 本步采用偏移分页便于 Studio 跳页。稳定排序让同一批数据有确定顺序，不能消除并发插入时跨页的数据偏移。
+
+### 04.2 真实 GET 验收
+
+在 8200 上用 curl.exe 对 /api/agents 发起 8 次 GET，未插入数据。数据库只读查询确认共一条记录。排序依据来自代码审阅，现有一条数据无法演示时间相同的多行排序。
+
+| 路径后缀 | HTTP | 观察结果 |
+| --- | --- | --- |
+| /718093b5-3492-474c-8420-79c6bc18a0d7 | 200 | 依赖升级助手，revision 为 1，字段与创建结果一致 |
+| /00000000-0000-0000-0000-000000000000 | 404 | Agent 不存在 |
+| /abc | 422 | path.agent_id |
+| 无参数 | 200 | page=1，page_size=20，total=1 |
+| ?page=1&page_size=1 | 200 | 一条记录，与详情一致 |
+| ?page=2&page_size=1 | 200 | items 为空，total=1 |
+| ?page=0 | 422 | query.page |
+| ?page_size=101 | 422 | query.page_size |
+
+## 04.3 更新、归档与乐观并发控制（待手写）
+
+创建、列表和详情接口共用 agents 表。开发库迁移版本为 e19119798ba8，studio_app 无 UPDATE 或 DELETE 权限。以下是本步约定，尚未变更数据库。
+
+### 迁移与授权
+
+在 [Agent](../../apps/api/src/agent_studio/agents/models.py) 增加可空的带时区时间 archived_at，默认 NULL。旧记录继续有效。在 apps/api 下执行以下命令。检查生成文件只增加 archived_at，回退只删除该列。先在隔离库应用并检查，再升级开发库。
+
+```powershell
+uv run --locked --env-file ../../infra/.env alembic -x db=agent_studio_migrations revision --autogenerate -m "add agents archived_at"
+uv run --locked --env-file ../../infra/.env alembic -x db=agent_studio_migrations upgrade head
+uv run --locked --env-file ../../infra/.env alembic -x db=agent_studio_migrations check
+uv run --locked --env-file ../../infra/.env alembic -x db=agent_studio upgrade head
+docker compose --env-file ../../infra/.env -f ../../infra/compose.yaml exec -T db psql -X -v ON_ERROR_STOP=1 -U studio_admin -d agent_studio -c "GRANT UPDATE (name, description, revision, archived_at) ON TABLE public.agents TO studio_app"
+```
+
+这是应用角色的列级授权，不授予 DELETE 或修改主键、创建时间的权限。授权后可使用 has_column_privilege 核对。
+
+### 业务实现
+
+1. AgentRead 输出 archived_at。AgentUpdate 必须带 revision（正整数），只接收 name 和 description 两个可选变更。沿用创建时的字符串校验和额外字段限制。用 model_fields_set 区分省略与显式 null。未提供可更新字段、显式 name=null 或空白名称均返回 422。description=null 表示清空。AgentArchive 只接收 revision。
+2. PATCH /api/agents/{agent_id} 更新指定字段。POST /api/agents/{agent_id}/archive 写入数据库当前时间。两者均返回 200 与更新后的 AgentRead。请求中的 revision 只用于 WHERE，数据库在同一条 UPDATE 中执行 revision + 1。
+3. 事务内用 update(Agent).where(...).values(...).returning(Agent) 和 await session.scalar(stmt)。匹配条件同时包含主键、旧 revision 和 archived_at IS NULL。返回对象后转换响应。无匹配时才按主键查未归档记录，仍可见则版本冲突 409，不存在或已归档则 404。Service 抛业务异常，Router 映射 HTTP 状态。
+4. 列表、总数和详情共同过滤已归档记录。不要在写操作之前先用同一个 Session 执行查询再另开 session.begin()。读取会自动开启事务。
+
+### 手动验收
+
+新建一条专用 Agent，保留现有依赖升级助手。用同一 revision 发两次不同的 PATCH，第一条 200 且 revision 从 1 到 2，第二条 409 且未覆盖内容。过期版本归档同样为 409。使用最新 revision 归档后版本升为 3，时间非空，详情返回 404，列表与 total 均排除该记录，数据库仍保留原行。顺序请求验证过期版本拒绝，真正的并发竞争另做一次针对性验证。
+
+参考 [PostgreSQL READ COMMITTED 下的条件重检](https://www.postgresql.org/docs/current/transaction-iso.html#XACT-READ-COMMITTED) 和 [SQLAlchemy ORM 更新与 RETURNING](https://docs.sqlalchemy.org/en/20/orm/queryguide/dml.html#using-returning-with-update-delete-and-custom-where-criteria)。

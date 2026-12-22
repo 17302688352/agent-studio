@@ -22,3 +22,10 @@ class AgentRead(BaseModel):
     description: str | None
     revision: int
     created_at: datetime
+
+
+class AgentPage(BaseModel):
+    items: list[AgentRead]
+    total: int = Field(ge=0)
+    page: int = Field(ge=1)
+    page_size: int = Field(ge=1)
