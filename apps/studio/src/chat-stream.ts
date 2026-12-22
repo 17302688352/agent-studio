@@ -1,8 +1,7 @@
-export interface TokenUsage {
-  prompt_tokens: number
-  completion_tokens: number
-  total_tokens: number
-}
+import type { components, paths } from '@agent-studio/sdk/openapi'
+
+export type TokenUsage = components['schemas']['TokenUsage']
+type StreamRequest = paths['/api/chat/stream']['post']['requestBody']['content']['application/json']
 
 export interface ReplyDelta {
   type: 'delta'
@@ -81,7 +80,7 @@ export async function* streamChat(
   const response = await fetch('/api/chat/stream', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({ question } satisfies StreamRequest),
     signal,
   })
 

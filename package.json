@@ -5,10 +5,18 @@
   "scripts": {
     "dev:studio": "pnpm --filter @agent-studio/studio --fail-if-no-match run dev",
     "dev:api": "uv run --directory apps/api --locked uvicorn agent_studio.main:app --host 127.0.0.1 --port 8200 --reload",
+    "api:export": "uv run --directory apps/api --locked python -m scripts.export_openapi",
+    "api:types": "openapi-typescript apps/api/openapi.json -o packages/sdk/src/openapi.d.ts --alphabetize",
+    "api:generate": "pnpm run api:export && pnpm run api:types",
+    "api:check": "pnpm run api:export --check && pnpm run api:types --check",
     "test:api": "uv run --directory apps/api --locked pytest",
     "test:studio": "pnpm --filter @agent-studio/studio --fail-if-no-match run test",
     "test": "pnpm run test:api && pnpm run test:studio",
     "typecheck": "pnpm -r run typecheck",
     "build": "pnpm -r run build"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
   }
 }

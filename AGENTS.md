@@ -19,6 +19,7 @@
 - 在仓库根目录使用 pnpm。用 `pnpm list -r --depth -1 --json` 核对项目范围。新增可运行任务时同步记录实际入口。
 - Studio 用 `pnpm dev:studio` 启动。根目录运行 `pnpm typecheck` 和 `pnpm build` 检查工作区。只构建 Studio 时用 `pnpm --dir apps/studio run build`。
 - Python 3.12 工程归属 `apps/api`，用 uv 独立管理。HTTP 类型以 OpenAPI 为准，流式事件另做契约验证。
+- HTTP 契约变化后在根目录执行 `pnpm api:generate`，随接口提交 `apps/api/openapi.json` 和 `packages/sdk/src/openapi.d.ts`。用 `pnpm api:check` 只读校验。前端通过 `@agent-studio/sdk/openapi` 导入类型，详见 [04.5 契约与 CI](docs/openapi.md)。
 - 根目录用 `pnpm dev:api` 启动后端，默认监听 127.0.0.1:8200。用 `pnpm test:api -q` 跑后端测试，`pnpm test:studio` 跑前端测试。`pnpm test` 依次执行两套测试。
 - 自主实现 Agent 运行机制。RAG、Skill、MCP、Harness、Middleware、子 Agent、确定性业务执行、Agent 评测均为 P0。
 
