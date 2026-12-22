@@ -22,6 +22,7 @@ from agent_studio.exceptions import ModelError
 from typing import Literal
 
 from agent_studio.agents.router import router as agents_router
+from agent_studio.models.router import router as models_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -43,6 +44,7 @@ app = FastAPI(
 
 # 创建 FastAPI 实例之后注册路由
 app.include_router(agents_router)
+app.include_router(models_router)
 
 MODEL_ERROR_RESPONSES: dict[str, tuple[int, str]] = {
     "MODEL_TIMEOUT": (

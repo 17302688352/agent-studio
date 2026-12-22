@@ -73,3 +73,28 @@ class AgentArchive(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     revision: ExpectedRevision
+
+
+class AgentDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    model_key: str = Field(min_length=1)
+    system_prompt: str = Field(min_length=1)
+    max_tokens: int = Field(strict=True, ge=1, le=4096)
+
+
+class AgentDraftSave(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    revision: ExpectedRevision
+    draft: AgentDraft
+
+
+class AgentDraftRead(BaseModel):
+    agent_id: UUID
+    revision: int
+    draft: AgentDraft | None
+
+
+class AgentError(BaseModel):
+    detail: str

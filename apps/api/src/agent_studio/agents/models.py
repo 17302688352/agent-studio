@@ -1,10 +1,13 @@
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import DateTime, Integer, String, Text, func, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from agent_studio.database import Base
+
 
 class Agent(Base):
     __tablename__ = "agents"
@@ -22,4 +25,7 @@ class Agent(Base):
     )
     archived_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
+    )
+    draft_config: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True),
     )

@@ -7,10 +7,13 @@ from agent_studio.agents.models import Agent
 from agent_studio.agents.schemas import (
     AgentArchive,
     AgentCreate,
+    AgentDraftRead,
+    AgentDraftSave,
     AgentPage,
     AgentRead,
     AgentUpdate,
 )
+from agent_studio.models.service import get_model_option
 
 
 async def create_agent(
@@ -107,6 +110,10 @@ class AgentRevisionConflictError(Exception):
     pass
 
 
+class AgentModelNotFoundError(Exception):
+    pass
+
+
 async def _raise_write_error(
     session: AsyncSession,
     agent_id: UUID,
@@ -190,4 +197,72 @@ async def archive_agent(
 
         result = AgentRead.model_validate(agent)
 
+    return result
+
+
+async def get_agent_draft(
+    session: AsyncSession,
+    agent_id: UUID,
+) -> AgentDraftRead | None:
+    # 1. 查询 Agent，排除已归档记录
+    stmt = select(Agent).where(
+        Agent.id == agent_id,
+        Agent.archived_at.is_(None),
+    )
+    agent = await session.scalar(stmt)
+
+    # 2. 不存在时返回 None
+    if agent is None:
+        return None
+
+    # 3. 构造 AgentDraftRead
+    return AgentDraftRead(
+        agent_id=agent.id,
+        revision=agent.revision,
+        draft=agent.draft_config,
+    )
+
+
+async def save_agent_draft(
+    session: AsyncSession,
+    agent_id: UUID,
+    data: AgentDraftSave,
+) -> AgentDraftRead:
+    # 1. 校验 model_key 是否属于可用模型
+    if get_model_option(data.draft.model_key) is None:
+        raise AgentModelNotFoundError("模型不存在或不可用")
+
+    # 2. 将草稿转换为 JSON 兼容的字典
+    draft_config = data.draft.model_dump(mode="json")
+
+    # 3. 开启事务
+    async with session.begin():
+        # 4. 执行带 revision 条件的原子 UPDATE
+        stmt = (
+            update(Agent)
+            .where(
+                Agent.id == agent_id,
+                Agent.archived_at.is_(None),
+                Agent.revision == data.revision,
+            )
+            .values(
+                draft_config=draft_config,
+                revision=Agent.revision + 1,
+            )
+            .returning(Agent)
+        )
+        agent = await session.scalar(stmt)
+
+        # 5. 判断是否存在版本冲突或资源不存在
+        if agent is None:
+            await _raise_write_error(session, agent_id)
+
+        # 6. 构造 AgentDraftRead
+        result = AgentDraftRead(
+            agent_id=agent.id,
+            revision=agent.revision,
+            draft=agent.draft_config,
+        )
+
+    # 7. 返回结果
     return result
