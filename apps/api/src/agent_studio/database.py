@@ -10,6 +10,11 @@ from sqlalchemy.ext.asyncio import (
 
 from sqlalchemy.orm import DeclarativeBase
 
+from collections.abc import AsyncIterator
+from fastapi import Request
+
+from agent_studio.config import DatabaseSettings
+
 class Base(DeclarativeBase):
     pass
 
@@ -41,3 +46,30 @@ def build_session_factory(
         bind=engine,
         expire_on_commit=False,
     )
+
+
+def build_app_engine() -> AsyncEngine:
+    # 1. 实例化 DatabaseSettings
+    settings = DatabaseSettings()
+
+    # 2. 使用 URL.create 构建连接地址
+    url = URL.create(
+        drivername="postgresql+asyncpg",
+        username=settings.username,
+        password=settings.password.get_secret_value(),
+        host=settings.host,
+        port=settings.port,
+        database=settings.database,
+    )
+
+    # 3. 创建并返回 AsyncEngine
+    return create_async_engine(url, echo=False)
+
+
+async def get_session(
+    request: Request,
+) -> AsyncIterator[AsyncSession]:
+    session_factory = request.app.state.session_factory
+
+    async with session_factory() as session:
+        yield session

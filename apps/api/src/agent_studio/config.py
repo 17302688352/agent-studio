@@ -19,3 +19,17 @@ class ArkSettings(BaseSettings):
     model_id: str
     timeout_seconds: float = Field(default=30.0, gt=0)
     embedding_model_id: str | None = None
+
+class DatabaseSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="DB_",
+        env_file=API_DIR / ".env.db",
+        env_file_encoding="utf-8",
+        hide_input_in_errors=True,
+    )
+
+    host: str = "127.0.0.1"
+    port: int = 55433
+    username: str = "studio_app"
+    password: SecretStr
+    database: str = "agent_studio"

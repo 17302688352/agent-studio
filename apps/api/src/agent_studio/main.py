@@ -1,5 +1,10 @@
 from collections.abc import AsyncIterator
-from contextlib import aclosing
+from contextlib import aclosing, asynccontextmanager
+
+from agent_studio.database import (
+    build_app_engine,
+    build_session_factory,
+)
 
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -16,11 +21,28 @@ from agent_studio.exceptions import ModelError
 
 from typing import Literal
 
+from agent_studio.agents.router import router as agents_router
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    engine = build_app_engine()
+
+    app.state.session_factory = build_session_factory(engine)
+
+    try:
+        yield
+    finally:
+        await engine.dispose()
+
 app = FastAPI(
     title="Agent Studio API",
     description="Agent Studio 后端服务",
     version="0.1.0",
+    lifespan=lifespan,
 )
+
+# 创建 FastAPI 实例之后注册路由
+app.include_router(agents_router)
 
 MODEL_ERROR_RESPONSES: dict[str, tuple[int, str]] = {
     "MODEL_TIMEOUT": (

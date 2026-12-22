@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!apps/api/.env.db.example
 .data/
 
 # 前端依赖、构建与缓存
