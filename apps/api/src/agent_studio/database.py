@@ -8,19 +8,28 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-def build_engine() -> AsyncEngine:
+from sqlalchemy.orm import DeclarativeBase
+
+class Base(DeclarativeBase):
+    pass
+
+def build_database_url(database: str = "agent_studio") -> URL:
     # 1. 获取数据库密码
     password = os.environ["POSTGRES_PASSWORD"]
-    # 2. 构建 URL
-    url = URL.create(
+    # 2. 构建并返回 URL
+    return URL.create(
         drivername="postgresql+asyncpg",
         username="studio_admin",
         password=password,
         host="127.0.0.1",
         port=55433,
-        database="agent_studio",
+        database=database,
     )
-    # 3. 创建并返回 AsyncEngine
+
+
+def build_engine(database: str = "agent_studio") -> AsyncEngine:
+    # 调用 build_database_url() 并创建 Engine
+    url = build_database_url(database)
     return create_async_engine(url, echo=True)
 
 

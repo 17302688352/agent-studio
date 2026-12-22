@@ -77,7 +77,7 @@ SELECT 1 - ('[1,0]'::vector <=> '[1,1]'::vector) AS cosine_similarity;
 
 面试追问：如果查完 Agent 配置要等待模型生成 30 秒，是否还要占用连接？通常先取出必要数据，结束数据库事务并归还连接，再调用模型。保存运行结果时开启新的短事务，避免连接池被慢请求耗尽。
 
-## 03.3 ORM 与 Alembic（待手写）
+## 03.3 ORM 与 Alembic（已验收）
 
 目标是为 D04 准备第一张 agents 表。SQLAlchemy 模型描述目标结构，Alembic 比较元数据与目标库，生成需要人工审阅的变更脚本。此步不用 create_all。
 
@@ -86,15 +86,68 @@ SELECT 1 - ('[1,0]'::vector <=> '[1,1]'::vector) AS cosine_similarity;
 3. 在 apps/api 运行 `uv add alembic` 和 `uv run --locked alembic init -t async migrations`。按 [Alembic 异步模板](https://alembic.sqlalchemy.org/en/latest/cookbook.html#using-asyncio-with-alembic) 配置 migrations/env.py，导入 Agent，让 `Base.metadata` 包含 agents。用 `context.get_x_argument(as_dictionary=True)["db"]` 读取目标库，离线与在线共用 URL 对象，不在 alembic.ini 保存口令。
 4. 在空的 agent_studio_migrations 库生成并[审阅迁移](https://alembic.sqlalchemy.org/en/latest/autogenerate.html)。确认 upgrade 只创建 agents、downgrade 只移除本次表。隔离库执行升级、回退一版、再次升级并检查结构一致，再向开发库应用升级。回退演练仅限隔离库。
 
-开始时只读核对了目标状态，agent_studio_migrations 尚不存在，开发库 public 下尚无 agents 或 alembic_version 表。
+学习者完成了 URL 抽取、Base、[Agent 模型](../../apps/api/src/agent_studio/agents/models.py) 和 Alembic 异步模板初始化。首次迁移前，隔离库 `agent_studio_migrations` 的 public 下有 0 张表。使用 Alembic 的 produce_migrations 在只读事务中预览，升级仅含 create_table('agents')，回退仅含 drop_table('agents')，五列中只有 description 可空。
+
+### 连接模型与迁移脚本
+
+- [env.py](../../apps/api/migrations/env.py) 需要在读取 Base.metadata 前导入 Agent。执行 Python 类定义时，SQLAlchemy 将表注册到同一份 metadata。Alembic 不会自动遍历业务目录。
+- 通过 [get_x_argument](https://alembic.sqlalchemy.org/en/latest/api/runtime.html#alembic.runtime.environment.EnvironmentContext.get_x_argument) 读取命令行指定的库名。缺少 db 时停止，避免默认连接开发库。把 build_database_url 的结果同时用于 offline 的 context.configure 与 online 的 create_async_engine。迁移引擎使用 NullPool，连接内保留 run_sync(do_run_migrations)，在 finally 中释放引擎。
+- 不再从 alembic.ini 读取占位地址。口令由 uv 加载，禁止把真实地址和密码直接写入仓库。
 
 ### 生成首个迁移
 
-从 apps/api 运行，createdb 只在首次创建隔离库时执行。
+从 apps/api 运行。隔离库已创建，无需再执行 createdb。每次结构变更只生成一次 revision。
 
 ```powershell
-docker compose --env-file ../../infra/.env -f ../../infra/compose.yaml exec -T db createdb -U studio_admin agent_studio_migrations
 uv run --locked --env-file ../../infra/.env alembic -x db=agent_studio_migrations revision --autogenerate -m "create agents"
 ```
 
 模型导入后先看生成文件，确认表名、列、可空性、默认值、主键和反向操作。若文件为空，优先检查模型是否注册到 Base.metadata 以及命令是否连接目标库。
+
+### 在隔离库中手动验收
+
+确认生成文件只建删本次的 agents 表后，逐条运行，任一步报错就停止。回退会删除该表和表内数据，仅在本次空白实验库演练。
+
+```powershell
+uv run --locked --env-file ../../infra/.env alembic -x db=agent_studio_migrations upgrade head
+docker compose --env-file ../../infra/.env -f ../../infra/compose.yaml exec -T db psql -U studio_admin -d agent_studio_migrations -c "\d public.agents"
+uv run --locked --env-file ../../infra/.env alembic -x db=agent_studio_migrations downgrade -1
+docker compose --env-file ../../infra/.env -f ../../infra/compose.yaml exec -T db psql -U studio_admin -d agent_studio_migrations -c "SELECT current_database(), to_regclass('public.agents') IS NULL AS agents_removed"
+uv run --locked --env-file ../../infra/.env alembic -x db=agent_studio_migrations upgrade head
+uv run --locked --env-file ../../infra/.env alembic -x db=agent_studio_migrations check
+```
+
+预期首次升级后有五列，回退后 agents_removed 为 t，再升级后 check 无待生成的变更。通过后开发库只应用同一份升级。
+
+```powershell
+uv run --locked --env-file ../../infra/.env alembic -x db=agent_studio upgrade head
+uv run --locked --env-file ../../infra/.env alembic -x db=agent_studio current
+```
+
+### 03.3 验收记录
+
+学习者在隔离库完成升级、回退与再次升级，向开发库应用同一份[初始迁移](../../apps/api/migrations/versions/e19119798ba8_create_agents.py)。助手核对 env.py 和迁移文件，并在两个库的只读事务中查询 alembic_version、information_schema.columns、pg_constraint。两库版本均为 `e19119798ba8`，agents 均为空。主键是 id，只有 description 可空，id、revision、created_at 分别由 gen_random_uuid()、1、now() 提供默认值。没有重复回退。
+
+## 03.4 事务与持久化（待手写）
+
+在 apps/api 下新建 `scripts/agent_transactions.py`。复用 check_db.py 的工厂和引擎释放逻辑，显式使用 `build_engine("agent_studio_migrations")`。此次只在隔离库写入学习数据。两个库的默认隔离级别均为 READ COMMITTED。
+
+1. 新增 A 并 flush，保存生成的 UUID。保持写事务打开，用另一个 Session 按 ID 查询 A，预期不可见。提交写事务，再用新 Session 查询，预期可见。
+2. 换一个写 Session，新增 B 并 flush，保存 B 的 UUID。随后显式指定 A 的 UUID 插入另一条记录，触发主键冲突。捕获 IntegrityError，执行 rollback，核对 SQLSTATE 为 23505。失败前不要提交 B。
+3. 用独立 Session 按 ID 复查，A 应存在、B 应不存在。这样既能证明已提交事务保留，也能证明一次失败撤销了同事务内已经发出的 INSERT。
+4. 保存这次的两个 ID。重启 db 后用 psql 直接查询相同 ID，预期仍然只有 A。不要重新执行写入脚本来验证持久化。重启会短暂中断该实例两个数据库的连接。
+
+```powershell
+uv run --locked --env-file ../../infra/.env python -m scripts.agent_transactions
+docker compose --env-file ../../infra/.env -f ../../infra/compose.yaml restart db
+docker compose --env-file ../../infra/.env -f ../../infra/compose.yaml up -d --wait db
+docker compose --env-file ../../infra/.env -f ../../infra/compose.yaml exec db psql -U studio_admin -d agent_studio_migrations
+```
+
+将下面两个占位值替换为脚本保存的实际 UUID。
+
+```sql
+SELECT id, name, revision, created_at FROM agents WHERE id IN ('A_UUID', 'B_UUID');
+```
+
+Alembic downgrade 回退数据库结构，Session.rollback() 撤销本事务尚未提交的操作。flush 可以让 INSERT 到达数据库并取得服务器默认值，提交前仍可回滚。
