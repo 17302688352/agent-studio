@@ -128,7 +128,7 @@ uv run --locked --env-file ../../infra/.env alembic -x db=agent_studio current
 
 学习者在隔离库完成升级、回退与再次升级，向开发库应用同一份[初始迁移](../../apps/api/migrations/versions/e19119798ba8_create_agents.py)。助手核对 env.py 和迁移文件，并在两个库的只读事务中查询 alembic_version、information_schema.columns、pg_constraint。两库版本均为 `e19119798ba8`，agents 均为空。主键是 id，只有 description 可空，id、revision、created_at 分别由 gen_random_uuid()、1、now() 提供默认值。没有重复回退。
 
-## 03.4 事务与持久化（待手写）
+## 03.4 事务与持久化（已验收）
 
 在 apps/api 下新建 `scripts/agent_transactions.py`。复用 check_db.py 的工厂和引擎释放逻辑，显式使用 `build_engine("agent_studio_migrations")`。此次只在隔离库写入学习数据。两个库的默认隔离级别均为 READ COMMITTED。
 
@@ -151,3 +151,13 @@ SELECT id, name, revision, created_at FROM agents WHERE id IN ('A_UUID', 'B_UUID
 ```
 
 Alembic downgrade 回退数据库结构，Session.rollback() 撤销本事务尚未提交的操作。flush 可以让 INSERT 到达数据库并取得服务器默认值，提交前仍可回滚。
+
+### 实测与复盘
+
+学习者运行[事务脚本](../../apps/api/scripts/agent_transactions.py)并重启数据库，确认提交前后可见性、重复主键回滚与重启持久化。助手只读核对两库。隔离库中 A 有 6 个不同 UUID，B、C 各 0 条。最后一条 A 创建于 2026-12-22 08:29:52 UTC，PostgreSQL 启动于 08:30:45 UTC，全部 6 条均早于本次启动。开发库仍为空。name 未设唯一约束，每次成功执行脚本都会新增一条 A。
+
+- **flush 后拿到 UUID，为什么读会话仍查不到？** INSERT 已执行，ID 由数据库返回。READ COMMITTED 下，另一个事务的普通 SELECT 只能看到语句开始前已经提交的其他事务变更。
+- **为什么 B 也消失了？** B 和 C 同属一个未提交事务。C 主键冲突时 flush 失败，数据库事务回滚，显式 rollback 让 Session 结束失败状态。已提交的 A 属于独立事务。
+- **重启证明了什么？** 数据库提交提供持久性保证，命名卷保存数据目录。这次验证了同一实例重启后记录仍在。没有删除卷或重建容器，也未验证灾难恢复。
+
+复核后将实验二的异常捕获缩小到 C 的 flush，限于预期的 23505，并明确 B 尚未提交。改后通过 Python 语法检查，未重跑写入或重启。
