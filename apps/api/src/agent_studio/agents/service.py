@@ -1,10 +1,16 @@
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_studio.agents.models import Agent
-from agent_studio.agents.schemas import AgentCreate, AgentPage, AgentRead
+from agent_studio.agents.schemas import (
+    AgentArchive,
+    AgentCreate,
+    AgentPage,
+    AgentRead,
+    AgentUpdate,
+)
 
 
 async def create_agent(
@@ -35,8 +41,12 @@ async def get_agent(
     session: AsyncSession,
     agent_id: UUID,
 ) -> AgentRead | None:
-    # 1. 根据主键查询 Agent
-    agent = await session.get(Agent, agent_id)
+    # 1. 根据主键查询未归档的 Agent
+    stmt = select(Agent).where(
+        Agent.id == agent_id,
+        Agent.archived_at.is_(None),
+    )
+    agent = await session.scalar(stmt)
 
     # 2. 不存在时返回 None
     if agent is None:
@@ -54,15 +64,20 @@ async def list_agents(
     # 1. 计算 offset
     offset = (page - 1) * page_size
 
-    # 2. 构建总数查询
-    count_stmt = select(func.count()).select_from(Agent)
+    # 2. 构建总数查询（排除已归档）
+    count_stmt = (
+        select(func.count())
+        .select_from(Agent)
+        .where(Agent.archived_at.is_(None))
+    )
 
     # 3. 获取 total
     total = await session.scalar(count_stmt) or 0
 
-    # 4. 构建分页查询
+    # 4. 构建分页查询（与总数查询保持一致的过滤条件）
     stmt = (
         select(Agent)
+        .where(Agent.archived_at.is_(None))
         .order_by(Agent.created_at.desc(), Agent.id.desc())
         .offset(offset)
         .limit(page_size)
@@ -82,3 +97,97 @@ async def list_agents(
         page=page,
         page_size=page_size,
     )
+
+
+class AgentNotFoundError(Exception):
+    pass
+
+
+class AgentRevisionConflictError(Exception):
+    pass
+
+
+async def _raise_write_error(
+    session: AsyncSession,
+    agent_id: UUID,
+) -> None:
+    existing_id = await session.scalar(
+        select(Agent.id).where(
+            Agent.id == agent_id,
+            Agent.archived_at.is_(None),
+        )
+    )
+    if existing_id is None:
+        raise AgentNotFoundError("Agent 不存在")
+    raise AgentRevisionConflictError("Agent 版本冲突，请刷新后重试")
+
+
+async def update_agent(
+    session: AsyncSession,
+    agent_id: UUID,
+    data: AgentUpdate,
+) -> AgentRead:
+    # 1. 提取需要更新的字段
+    changes = data.model_dump(
+        exclude_unset=True,
+        exclude={"revision"},
+    )
+
+    async with session.begin():
+        # 2. 构造原子 UPDATE
+        stmt = (
+            update(Agent)
+            .where(
+                Agent.id == agent_id,
+                Agent.archived_at.is_(None),
+                Agent.revision == data.revision,
+            )
+            .values(
+                **changes,
+                revision=Agent.revision + 1,
+            )
+            .returning(Agent)
+        )
+
+        # 3. 执行更新，取得更新后的 Agent
+        agent = await session.scalar(stmt)
+
+        # 4. 如果没有匹配记录，区分不存在与版本冲突
+        if agent is None:
+            await _raise_write_error(session, agent_id)
+
+        # 5. 转换成 AgentRead
+        result = AgentRead.model_validate(agent)
+
+    # 6. 返回结果
+    return result
+
+
+async def archive_agent(
+    session: AsyncSession,
+    agent_id: UUID,
+    data: AgentArchive,
+) -> AgentRead:
+    async with session.begin():
+        stmt = (
+            update(Agent)
+            .where(
+                Agent.id == agent_id,
+                Agent.archived_at.is_(None),
+                Agent.revision == data.revision,
+            )
+            .values(
+                archived_at=func.now(),
+                revision=Agent.revision + 1,
+            )
+            .returning(Agent)
+        )
+
+        agent = await session.scalar(stmt)
+
+        if agent is None:
+            await _raise_write_error(session, agent_id)
+
+        result = AgentRead.model_validate(agent)
+
+    return result

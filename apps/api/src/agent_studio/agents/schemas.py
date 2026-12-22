@@ -1,7 +1,11 @@
 from datetime import datetime
+from typing import Annotated, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+# 与 agents.revision 的 PostgreSQL INTEGER 范围对齐，拒绝布尔值和字符串隐式转换。
+ExpectedRevision = Annotated[int, Field(strict=True, ge=1, le=2_147_483_647)]
 
 
 class AgentCreate(BaseModel):
@@ -22,6 +26,7 @@ class AgentRead(BaseModel):
     description: str | None
     revision: int
     created_at: datetime
+    archived_at: datetime | None
 
 
 class AgentPage(BaseModel):
@@ -29,3 +34,42 @@ class AgentPage(BaseModel):
     total: int = Field(ge=0)
     page: int = Field(ge=1)
     page_size: int = Field(ge=1)
+
+
+class AgentUpdate(BaseModel):
+    model_config = ConfigDict(
+        str_strip_whitespace=True,
+        extra="forbid",
+    )
+
+    name: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=100,
+    )
+
+    description: str | None = None
+
+    revision: ExpectedRevision
+
+    @model_validator(mode="after")
+    def validate_update(self) -> Self:
+        # 1. 获取调用方实际传入的字段
+        fields = self.model_fields_set
+
+        # 2. 判断是否至少传入了 name 或 description
+        if not ({"name", "description"} & fields):
+            raise ValueError("至少需要提供 name 或 description 中的一个字段")
+
+        # 3. 如果明确传入 name=null，拒绝请求
+        if "name" in fields and self.name is None:
+            raise ValueError("name 不能为 null")
+
+        # 4. 返回 self
+        return self
+
+
+class AgentArchive(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    revision: ExpectedRevision

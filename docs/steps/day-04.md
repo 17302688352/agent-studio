@@ -96,9 +96,9 @@ SELECT id, name, description, revision, created_at FROM public.agents WHERE id =
 | ?page=0 | 422 | query.page |
 | ?page_size=101 | 422 | query.page_size |
 
-## 04.3 更新、归档与乐观并发控制（待手写）
+## 04.3 更新、归档与乐观并发控制（已验收）
 
-创建、列表和详情接口共用 agents 表。开发库迁移版本为 e19119798ba8，studio_app 无 UPDATE 或 DELETE 权限。以下是本步约定，尚未变更数据库。
+开始前开发库迁移版本为 e19119798ba8，studio_app 无 UPDATE 或 DELETE 权限。
 
 ### 迁移与授权
 
@@ -126,3 +126,66 @@ docker compose --env-file ../../infra/.env -f ../../infra/compose.yaml exec -T d
 新建一条专用 Agent，保留现有依赖升级助手。用同一 revision 发两次不同的 PATCH，第一条 200 且 revision 从 1 到 2，第二条 409 且未覆盖内容。过期版本归档同样为 409。使用最新 revision 归档后版本升为 3，时间非空，详情返回 404，列表与 total 均排除该记录，数据库仍保留原行。顺序请求验证过期版本拒绝，真正的并发竞争另做一次针对性验证。
 
 参考 [PostgreSQL READ COMMITTED 下的条件重检](https://www.postgresql.org/docs/current/transaction-iso.html#XACT-READ-COMMITTED) 和 [SQLAlchemy ORM 更新与 RETURNING](https://docs.sqlalchemy.org/en/20/orm/queryguide/dml.html#using-returning-with-update-delete-and-custom-where-criteria)。
+
+### 04.3 验收与面试复盘
+
+两个库均已升级到 db993f03a039。studio_app 仅能更新 name、description、revision、archived_at，不能更新 id 或 created_at，也不能删除行。学习者完成 Swagger 正常更新、冲突和归档。
+
+助手通过本机 8200 API 创建专用记录 `fc74499e-a86c-4aed-8aca-d478fd8cf7d8`。用独立连接短暂锁定这条记录，发出两个并发 HTTP 请求，观察 pg_stat_activity 和 pg_blocking_pids。两轮均确认两个不同的 PostgreSQL 后端同时等待锁，再释放实验锁。业务代码不需要加这把锁。
+
+| 竞争 | HTTP 结果 | 数据库结果 |
+| --- | --- | --- |
+| 两个 PATCH 均携带 1 | 200、409 | revision 仅增加到 2，读回与赢家响应相同 |
+| PATCH 与归档均携带 4 | PATCH 200，归档 409 | revision 到 5，本次由更新先成功 |
+
+第二轮未覆盖归档先成功的时序。根据当前约定，归档先提交后，另一请求将因查不到活动记录而返回 404。两个时序都只允许一方写入。最后以版本 5 归档实验记录，版本为 6，数据库保留归档时间。随后详情、更新、再次归档均为 404，活动列表与实验前一致。
+
+实测 1 和 100 字名称可保存，空白、null、101 字、空更新、非法额外字段与无效版本返回 422。省略 description 保留原值，显式 null 清空。初测发现 JSON true 和字符串 "1" 被转为整数，2147483648 导致 500。已统一使用 [ExpectedRevision](../../apps/api/src/agent_studio/agents/schemas.py)，两条写路由复验 true、"1"、1.0、2147483648 均为 422，最大合法整数在未知 UUID 上为 404。未新增测试文件。
+
+**面试追问**　为什么两次请求都读到 revision=1 也不能覆盖彼此？UPDATE 把版本匹配和自增放在同一条语句中。READ COMMITTED 下，等待者会对先提交的新行版本重新检查 WHERE，旧值已无法匹配。失败后补查用来决定 404 或 409，写入安全由 UPDATE 本身保证。
+
+## 04.4 模型配置、Prompt 与草稿（待学习者实现）
+
+首版每个 Agent 一份可编辑草稿，与基础信息共用 revision。沿用 [V1 规划](../../agent-studio-v1-plan.md)中的控制面边界。此步配置和保存，D05 使用草稿调试，D15 发布时冻结不可变版本。下面是建议实现和验收目标，尚未执行迁移。
+
+| 方法和路径 | 契约 |
+| --- | --- |
+| GET /api/models | 仅列出后端已配置的对话模型选项，当前从 ArkSettings.model_id 映射出一个稳定 key（ark-default）和显示名。不返回密钥、连接配置或 Embedding 模型 |
+| GET /api/agents/{agent_id}/draft | 返回 agent_id、revision、draft。已有 Agent 尚未配置时返回 200 与 draft=null。不存在或已归档返回 404 |
+| PUT /api/agents/{agent_id}/draft | 接收 revision 和完整 draft，成功返回保存后的草稿及新 revision。缺字段、未知模型或非法参数 422，过期 409，不存在或已归档 404 |
+
+### 数据结构与迁移
+
+在 agents 表新增可空的 draft_config JSONB。用 SQLAlchemy 的 `JSONB(none_as_null=True)`，已有行保持 SQL NULL。整份替换，避免依赖 ORM 对字典内部变更的跟踪。保持 AgentRead 和分页响应精简，单独的草稿接口提供系统提示词。模型 key 由服务端映射到真实配置，发布时需要保留实际模型标识。
+
+在 apps/api 下执行。审阅 revision，父版本应为 db993f03a039，预期只增删 draft_config 列。隔离库检查通过后再升级开发库。
+
+```powershell
+uv run --locked --env-file ../../infra/.env alembic -x db=agent_studio_migrations revision --autogenerate -m "add agent draft config"
+uv run --locked --env-file ../../infra/.env alembic -x db=agent_studio_migrations upgrade head
+uv run --locked --env-file ../../infra/.env alembic -x db=agent_studio_migrations check
+uv run --locked --env-file ../../infra/.env alembic -x db=agent_studio upgrade head
+docker compose --env-file ../../infra/.env -f ../../infra/compose.yaml exec -T db psql -X -v ON_ERROR_STOP=1 -U studio_admin -d agent_studio -c "GRANT UPDATE (draft_config) ON TABLE public.agents TO studio_app"
+```
+
+### 手写接口
+
+1. 用独立的模型路由注册 /api/models，避免继承 agents 前缀。维护一份模型映射供展示和保存时校验。仅使用公开选项，不接受浏览器提供的密钥、地址或任意模型 ID。
+2. 在 agents/schemas.py 中定义 AgentDraft、AgentDraftSave、AgentDraftRead。写入模型逐层禁止额外字段，revision 复用 ExpectedRevision。system_prompt 去除首尾空白后非空，内部保留换行。首个可编辑生成参数 max_tokens 建议限制为 1 到 4096 的严格整数，这是本项目初始预算。
+3. 在 service.py 中读取未归档记录，写入时用单条条件 UPDATE 更新 draft_config 并递增 revision，复用 _raise_write_error。只持久化 draft.model_dump(mode="json")，不要把外层 revision 存入 JSONB。响应显式把 Agent.id 和 Agent.draft_config 映射到 agent_id 和 draft。模型合法性检查在写入前完成。
+4. 在 agents/router.py 下配置 GET 和 PUT /{agent_id}/draft，复用请求级 Session 和 404、409 错误映射。保存草稿无需调用方舟。
+
+先 GET 读取实际 revision，再按示例发送，版本号替换为实测值。
+
+```json
+{
+  "revision": 1,
+  "draft": {
+    "model_key": "ark-default",
+    "system_prompt": "你是前端依赖升级助手。仅根据工具返回的版本和来源回答，缺少证据时说明缺口。",
+    "max_tokens": 1024
+  }
+}
+```
+
+验收时核对首次草稿为空、保存后读回一致、旧 revision 不能覆盖、空白 Prompt 和未配置模型被拒绝。模型列表与草稿响应均不得包含凭据。
