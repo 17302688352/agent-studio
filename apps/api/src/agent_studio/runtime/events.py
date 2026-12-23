@@ -74,3 +74,32 @@ async def append_delta(
 
         # 6. 返回事件对象
         return event
+
+
+async def read_event_batch(
+    session: AsyncSession,
+    *,
+    turn_id: UUID,
+    after: int,
+    limit: int = 100,
+) -> tuple[str, list[TurnEvent]]:
+
+    async with session.begin():
+        # 先读状态，避免空批次与随后提交的终态组合导致漏发最后一帧。
+        status = await session.scalar(select(Turn.status).where(Turn.id == turn_id))
+        if status is None:
+            raise ValueError("Turn 不存在")
+
+        stmt = (
+            select(TurnEvent)
+            .where(
+                TurnEvent.turn_id == turn_id,
+                TurnEvent.sequence > after,
+            )
+            .order_by(TurnEvent.sequence.asc())
+            .limit(limit)
+        )
+        result = await session.scalars(stmt)
+        events = list(result)
+
+    return status, events

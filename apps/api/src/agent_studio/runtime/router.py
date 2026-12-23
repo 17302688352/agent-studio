@@ -10,6 +10,7 @@ from fastapi import (
     Response,
     status,
 )
+from fastapi.responses import StreamingResponse
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +20,7 @@ from agent_studio.agents.service import (
     AgentRevisionConflictError,
 )
 from agent_studio.database import get_session
+from agent_studio.chat_http import SSE_RESPONSE
 from agent_studio.runtime.schemas import (
     RuntimeErrorResponse,
     SessionCreate,
@@ -31,12 +33,16 @@ from agent_studio.runtime.schemas import (
 from agent_studio.runtime.service import (
     ActiveTurnExistsError,
     SessionNotFoundError,
+    TurnNotFoundError,
     TurnRequestConflictError,
     create_session,
     create_turn,
+    finish_turn,
+    get_turn,
     list_sessions,
     list_turns,
 )
+from agent_studio.runtime.streaming import stream_turn_events
 
 
 router = APIRouter(
@@ -227,4 +233,98 @@ async def create_turn_endpoint(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="当前会话已有任务正在执行",
+        ) from exc
+
+
+@router.get(
+    "/{session_id}/turns/{turn_id}/events",
+    response_class=StreamingResponse,
+    summary="订阅任务执行事件",
+    responses={
+        200: SSE_RESPONSE,
+        404: {
+            "model": RuntimeErrorResponse,
+            "description": "任务不存在",
+        },
+    },
+)
+async def subscribe_turn_events_endpoint(
+    agent_id: UUID,
+    session_id: UUID,
+    turn_id: UUID,
+    request: Request,
+    after: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    session: AsyncSession = Depends(get_session),
+) -> StreamingResponse:
+    try:
+        await get_turn(
+            session,
+            agent_id=agent_id,
+            session_id=session_id,
+            turn_id=turn_id,
+        )
+    except TurnNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="任务不存在",
+        ) from exc
+
+    return StreamingResponse(
+        stream_turn_events(
+            request.app.state.session_factory,
+            turn_id=turn_id,
+            after=after,
+        ),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.post(
+    "/{session_id}/turns/{turn_id}/cancel",
+    response_model=TurnRead,
+    summary="取消任务执行",
+    responses={
+        404: {
+            "model": RuntimeErrorResponse,
+            "description": "任务不存在",
+        },
+    },
+)
+async def cancel_turn_endpoint(
+    agent_id: UUID,
+    session_id: UUID,
+    turn_id: UUID,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> TurnRead:
+    try:
+        await get_turn(
+            session,
+            agent_id=agent_id,
+            session_id=session_id,
+            turn_id=turn_id,
+        )
+        cancelled = await finish_turn(
+            session,
+            turn_id,
+            status="cancelled",
+        )
+        if cancelled is not None:
+            request.app.state.turn_task_manager.cancel(turn_id)
+            return cancelled
+
+        return await get_turn(
+            session,
+            agent_id=agent_id,
+            session_id=session_id,
+            turn_id=turn_id,
+        )
+    except TurnNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="任务不存在",
         ) from exc

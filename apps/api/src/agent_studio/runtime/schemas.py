@@ -4,6 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_studio.agents.schemas import ExpectedRevision
+from agent_studio.chat import ReplyDone
 
 
 class SessionCreate(BaseModel):
@@ -24,8 +25,13 @@ class SessionRead(BaseModel):
     created_at: datetime
 
 
+class SessionSummary(SessionRead):
+    title: str | None
+    active: bool
+
+
 class SessionPage(BaseModel):
-    items: list[SessionRead]
+    items: list[SessionSummary]
     total: int = Field(ge=0)
     page: int = Field(ge=1)
     page_size: int = Field(ge=1)
@@ -49,8 +55,12 @@ class TurnRead(BaseModel):
     finished_at: datetime | None
 
 
+class TurnHistoryItem(TurnRead):
+    result: ReplyDone | None
+
+
 class TurnPage(BaseModel):
-    items: list[TurnRead]
+    items: list[TurnHistoryItem]
     total: int = Field(ge=0)
     page: int = Field(ge=1)
     page_size: int = Field(ge=1)

@@ -90,6 +90,7 @@ async def execute_turn(
                             turn.id,
                             status="completed",
                             answer=answer,
+                            reply=event,
                         )
                         return
         except asyncio.CancelledError:

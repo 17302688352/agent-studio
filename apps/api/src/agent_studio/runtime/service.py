@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_studio.agents.debug import AgentDraftNotConfiguredError
@@ -11,15 +11,19 @@ from agent_studio.agents.service import (
     AgentRevisionConflictError,
     get_agent,
 )
+from agent_studio.chat import ReplyDone
 from agent_studio.runtime.models import (
     ConversationSession,
     Turn,
+    TurnEvent,
 )
 from agent_studio.runtime.schemas import (
     SessionCreate,
     SessionPage,
     SessionRead,
+    SessionSummary,
     TurnCreate,
+    TurnHistoryItem,
     TurnPage,
     TurnRead,
 )
@@ -35,6 +39,10 @@ class TurnRequestConflictError(Exception):
 
 
 class ActiveTurnExistsError(Exception):
+    pass
+
+
+class TurnNotFoundError(Exception):
     pass
 
 
@@ -110,8 +118,22 @@ async def list_sessions(
     )
     total = await session.scalar(count_stmt) or 0
 
+    # 一次查询返回首问和活跃标记，避免前端逐个会话拉取历史。
+    title = (
+        select(func.left(Turn.question, 80))
+        .where(Turn.session_id == ConversationSession.id, Turn.turn_no == 1)
+        .scalar_subquery()
+    )
+    active = (
+        select(Turn.id)
+        .where(
+            Turn.session_id == ConversationSession.id,
+            Turn.status.in_(("pending", "running")),
+        )
+        .exists()
+    )
     stmt = (
-        select(ConversationSession)
+        select(ConversationSession, title, active)
         .where(ConversationSession.agent_id == agent_id)
         .order_by(
             ConversationSession.created_at.desc(),
@@ -120,10 +142,10 @@ async def list_sessions(
         .offset(offset)
         .limit(page_size)
     )
-    result = await session.scalars(stmt)
+    result = await session.execute(stmt)
     items = [
-        SessionRead.model_validate(item)
-        for item in result.all()
+        SessionSummary(**SessionRead.model_validate(item).model_dump(), title=name, active=busy)
+        for item, name, busy in result
     ]
 
     return SessionPage(
@@ -167,14 +189,21 @@ async def list_turns(
     total = await session.scalar(count_stmt) or 0
 
     turns_stmt = (
-        select(Turn)
+        select(Turn, TurnEvent.payload["result"])
+        .outerjoin(
+            TurnEvent,
+            and_(TurnEvent.turn_id == Turn.id, TurnEvent.event_type == "terminal"),
+        )
         .where(Turn.session_id == session_id)
         .order_by(Turn.turn_no.asc())
         .offset(offset)
         .limit(page_size)
     )
-    result = await session.scalars(turns_stmt)
-    items = [TurnRead.model_validate(item) for item in result.all()]
+    result = await session.execute(turns_stmt)
+    items = [
+        TurnHistoryItem(**TurnRead.model_validate(item).model_dump(), result=metadata)
+        for item, metadata in result
+    ]
 
     return TurnPage(
         items=items,
@@ -311,6 +340,7 @@ async def finish_turn(
     status: TurnFinalStatus,
     answer: str | None = None,
     error_code: str | None = None,
+    reply: ReplyDone | None = None,
 ) -> TurnRead | None:
     # 1. 只允许定义的 Turn 终态
     if status not in (
@@ -366,16 +396,50 @@ async def finish_turn(
         if turn is None:
             return None
 
-        # 写入 terminal 事件
+        payload = {"status": status, "error_code": error_code}
+        if status == "completed" and reply is not None:
+            payload["result"] = reply.model_dump(mode="json")
         await append_event_locked(
             session,
             turn_id=turn.id,
             event_type="terminal",
-            payload={
-                "status": status,
-                "error_code": error_code,
-            },
+            payload=payload,
         )
+
+        result = TurnRead.model_validate(turn)
+
+    return result
+
+
+async def get_turn(
+    session: AsyncSession,
+    *,
+    agent_id: UUID,
+    session_id: UUID,
+    turn_id: UUID,
+) -> TurnRead:
+    async with session.begin():
+        stmt = (
+            select(Turn)
+            .join(
+                ConversationSession,
+                Turn.session_id == ConversationSession.id,
+            )
+            .join(
+                Agent,
+                ConversationSession.agent_id == Agent.id,
+            )
+            .where(
+                Turn.id == turn_id,
+                ConversationSession.id == session_id,
+                Agent.id == agent_id,
+                Agent.archived_at.is_(None),
+            )
+        )
+
+        turn = await session.scalar(stmt)
+        if turn is None:
+            raise TurnNotFoundError("Turn 不存在或无权访问")
 
         result = TurnRead.model_validate(turn)
 
