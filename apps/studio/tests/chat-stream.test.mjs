@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { streamChat } from '../src/chat-stream.ts'
+import { DraftConflict, streamChat } from '../src/chat-stream.ts'
 
 const encoder = new TextEncoder()
 const event = (name, data) => 'event: ' + name + '\ndata: ' + JSON.stringify(data) + '\n\n'
@@ -37,6 +37,40 @@ test('中文、emoji 和空行逐字节到达，正文原样保留', async (t) =
   assert.equal(init.method, 'POST')
   assert.equal(new Headers(init.headers).get('accept'), 'text/event-stream')
   assert.deepEqual(JSON.parse(init.body), { question: '你好' })
+})
+
+const target = { id: '00000000-0000-4000-8000-000000000001', revision: 2 }
+
+test('草稿调试只提交问题与修订号，展示首段前确认实际版本', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    new Response(delta('结果') + done, { headers: { ...headers, 'X-Agent-Revision': '2' } }))
+  const received = []
+  for await (const item of streamChat('升级风险', undefined, target, r => received.push(r))) {
+    received.push(item.type)
+  }
+  assert.deepEqual(received, [2, 'delta', 'done'])
+  const [url, init] = fetch.mock.calls[0].arguments
+  assert.equal(url, '/api/agents/' + target.id + '/debug/stream')
+  assert.equal(init.method, 'POST')
+  assert.deepEqual(JSON.parse(init.body), { question: '升级风险', revision: 2 })
+})
+
+test('响应版本与请求不一致时拒绝展示正文，并取消读取', async (t) => {
+  let cancelled = false
+  const body = new ReadableStream({
+    start(controller) { controller.enqueue(encoder.encode(delta('其他版本'))) },
+    cancel() { cancelled = true },
+  })
+  t.mock.method(globalThis, 'fetch', async () =>
+    new Response(body, { headers: { ...headers, 'X-Agent-Revision': '3' } }))
+  await assert.rejects(streamChat('升级风险', undefined, target).next(), /草稿版本/)
+  assert.equal(cancelled, true)
+})
+
+test('草稿冲突交给编辑器处理，不自动重试或改用默认模型', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ detail: '版本冲突' }, { status: 409 }))
+  await assert.rejects(streamChat('升级风险', undefined, target).next(), DraftConflict)
+  assert.equal(fetch.mock.callCount(), 1)
 })
 
 test('同块多事件、多行 data、心跳和跨块 CRLF', async (t) => {

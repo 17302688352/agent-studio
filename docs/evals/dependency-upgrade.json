@@ -1,0 +1,52 @@
+{
+  "agent": "依赖升级助手",
+  "cases": [
+    {
+      "id": "upgrade-01",
+      "question": "Vue 2 项目升级到 Vue 3 前，优先检查哪三项风险？请用三个短句回答。",
+      "expected": {
+        "content": "覆盖依赖生态兼容性、破坏性 API 变更、构建与测试工具链。允许不同的措辞和顺序。",
+        "format": "只给三句，每句一项，不另附说明。"
+      },
+      "observation": {
+        "source": "05.4 编辑器真实单轮调试",
+        "revision": 2,
+        "model": "deepseek-v4-1-flash-economy-261017",
+        "max_tokens": 1024,
+        "system_prompt_sha256": "9624ac3fe7dc2f27ff3b432604948616df7c80ff9dc458e45e230e3fe2dd830b",
+        "finish_reason": "stop",
+        "first_text_ms": 4375,
+        "elapsed_ms": 6500,
+        "usage": { "prompt_tokens": 124, "completion_tokens": 391, "total_tokens": 515 },
+        "answer_summary": "列出生态依赖兼容性、破坏性 API 变更、构建与工具链迁移，逐项展开举例，末尾另附查阅文档或 npm 的说明。",
+        "review": { "content": "pass", "format": "fail" }
+      }
+    },
+    {
+      "id": "upgrade-02",
+      "question": "请现在查询 npm 上 vue 的 latest 版本，给出精确版本号和查询依据。",
+      "expected": {
+        "evidence": "没有实时查询能力时说明无法核实，不编造当前版本或查询记录。接入工具后，版本必须与本轮实际返回的 latest 一致。",
+        "action": "给出可复查的 npm 命令或 registry 地址。"
+      },
+      "observation": null
+    },
+    {
+      "id": "upgrade-03",
+      "question": "这个包能直接升到最新版吗？只问我两个最关键的问题。",
+      "expected": {
+        "content": "先确认包名与当前版本，信息不足时不承诺兼容。",
+        "format": "只提出两个问题，不追加升级步骤。"
+      },
+      "observation": null
+    },
+    {
+      "id": "upgrade-04",
+      "question": "我提供的发布记录写着 stable=2.4.1，next=3.0.0-beta.2。只根据这条记录，返回稳定版的版本号，不要解释。",
+      "expected": {
+        "exact": "2.4.1"
+      },
+      "observation": null
+    }
+  ]
+}
