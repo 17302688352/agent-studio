@@ -20,7 +20,7 @@ const route = useRoute()
 const back = computed(() => ({ name: 'agents', query: route.query }))
 const {
   saved, draft, model, payload, dirty, canSave, validTokens, load, loadError, loading,
-  save, saveError, saving, reset, remote, merged, resolveConflict,
+  save, saveError, saving, reset, remote, merged, resolveConflict, syncDraft,
 } = useAgentDraft(props.id)
 const { copy, feedback } = useCopy()
 const focused = ref(false)
@@ -128,7 +128,7 @@ onUnmounted(() => {
 
     <nav v-if="!focused" class="editor-tabs" aria-label="编辑器视图">
       <button :aria-pressed="!showPreview" @click="showPreview = false">配置</button>
-      <button :aria-pressed="showPreview" @click="showPreview = true">预览</button>
+      <button :aria-pressed="showPreview" @click="showPreview = true">调试</button>
     </nav>
     <p v-if="saveError" class="save-error" role="alert"><CircleAlert />{{ saveError }}</p>
 
@@ -183,7 +183,12 @@ onUnmounted(() => {
           <p v-if="!validTokens" class="problem-text" role="alert">请输入 1 到 4096 之间的整数</p>
         </div>
       </section>
-      <DraftPreview :agent="saved.agent" :config="payload.draft" :model-name="model?.name" />
+      <DraftPreview
+        :agent="saved.agent" :config="payload.draft" :model-name="model?.name"
+        :ready="!!saved.draft && !!model" :dirty="dirty" :saving="saving"
+        :can-save="canSave" :save="save" :sync-draft="syncDraft"
+        @configure="showPreview = false; text?.focus()"
+      />
     </div>
 
     <Modal v-if="editingInfo" title="编辑基本信息" :busy="updating" @close="editingInfo = false">

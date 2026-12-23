@@ -106,6 +106,26 @@ export function useAgentDraft(id: string) {
     }
   }
 
+  // 调试请求返回 409 时，读取期间用户仍可能在左栏继续编辑。
+  async function syncDraft() {
+    if (saving.value || remote.value) return false
+    saveError.value = ''
+    try {
+      const latest = await read()
+      if (saving.value || remote.value || latest.agent.revision < (saved.value?.agent.revision ?? 0)) return false
+      if (dirty.value) {
+        remote.value = latest
+        return false
+      }
+      saved.value = latest
+      reset()
+      return true
+    } catch {
+      saveError.value = '暂时无法同步最新草稿，请重试。'
+      return false
+    }
+  }
+
   // 只带入本地实际修改的字段。用户确认后更新编辑基线，仍需手动保存。
   const merged = computed(() => {
     if (!saved.value || !remote.value) return
@@ -134,6 +154,6 @@ export function useAgentDraft(id: string) {
   return {
     saved, draft, model, payload, validTokens, dirty, canSave,
     load, loadError, loading, save, saveError, saving, reset,
-    remote, merged, resolveConflict,
+    remote, merged, resolveConflict, syncDraft,
   }
 }

@@ -1,5 +1,5 @@
 import { computed, onUnmounted, ref, shallowRef } from 'vue'
-import { streamChat, type ReplyDone, type ReplyEvent } from './chat-stream'
+import { DraftConflict, streamChat, type DebugTarget, type ReplyDone, type ReplyEvent } from './chat-stream'
 
 type Phase = 'idle' | 'streaming' | 'complete' | 'stopped' | 'error'
 type Entry = { at: number; event: ReplyEvent }
@@ -11,6 +11,8 @@ export function useDebugRun() {
   const result = shallowRef<ReplyDone | null>(null)
   const events = ref<Entry[]>([])
   const error = ref('')
+  const revision = ref<number>()
+  const conflict = ref(false)
   const elapsed = ref(0)
   const firstText = ref<number | null>(null)
   const busy = computed(() => phase.value === 'streaming')
@@ -26,12 +28,14 @@ export function useDebugRun() {
     if (busy.value) return
     phase.value = 'idle'
     question.value = answer.value = error.value = ''
+    revision.value = undefined
+    conflict.value = false
     firstText.value = result.value = null
     elapsed.value = 0
     events.value = []
   }
 
-  async function run(input: string) {
+  async function run(input: string, target?: DebugTarget) {
     if (busy.value || !input.trim() || [...input.trim()].length > 2000) return
     reset()
     question.value = input.trim()
@@ -42,7 +46,10 @@ export function useDebugRun() {
     const now = () => Math.round(performance.now() - start)
     timer = window.setInterval(() => { elapsed.value = now() }, 80)
     try {
-      for await (const event of streamChat(question.value, abort.signal)) {
+      const stream = streamChat(question.value, abort.signal, target, value => {
+        if (!abort.signal.aborted) revision.value = value
+      })
+      for await (const event of stream) {
         if (abort.signal.aborted) break
         const at = now()
         events.value.push({ at, event })
@@ -65,6 +72,7 @@ export function useDebugRun() {
     } catch (cause) {
       if (!abort.signal.aborted) {
         phase.value = 'error'
+        conflict.value = cause instanceof DraftConflict
         error.value = cause instanceof TypeError
           ? '连接中断或服务不可用，请检查后端连接'
           : cause instanceof Error ? cause.message : '生成失败，请稍后重试'
@@ -88,5 +96,5 @@ export function useDebugRun() {
     stop()
   })
 
-  return { phase, busy, question, answer, events, fragments, elapsed, firstText, result, error, run, reset, stop }
+  return { phase, busy, question, answer, events, fragments, elapsed, firstText, result, error, revision, conflict, run, reset, stop }
 }

@@ -2,6 +2,14 @@ import type { components, paths } from '@agent-studio/sdk/openapi'
 
 export type TokenUsage = components['schemas']['TokenUsage']
 type StreamRequest = paths['/api/chat/stream']['post']['requestBody']['content']['application/json']
+type DebugRequest = paths['/api/agents/{agent_id}/debug/stream']['post']['requestBody']['content']['application/json']
+
+export interface DebugTarget {
+  id: string
+  revision: DebugRequest['revision']
+}
+
+export class DraftConflict extends Error {}
 
 export interface ReplyDelta {
   type: 'delta'
@@ -76,22 +84,39 @@ function parseSSEFrame(frame: string): ReplyEvent | null {
 export async function* streamChat(
   question: string,
   signal?: AbortSignal,
+  target?: DebugTarget,
+  onRevision?: (revision: number) => void,
 ): AsyncGenerator<ReplyEvent> {
-  const response = await fetch('/api/chat/stream', {
+  const url = target ? '/api/agents/' + encodeURIComponent(target.id) + '/debug/stream' : '/api/chat/stream'
+  const body = target
+    ? { question, revision: target.revision } satisfies DebugRequest
+    : { question } satisfies StreamRequest
+  const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-    body: JSON.stringify({ question } satisfies StreamRequest),
+    body: JSON.stringify(body),
     signal,
   })
 
   const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()
   if (!response.ok || type !== 'text/event-stream' || !response.body) {
     await response.body?.cancel()
+    if (target && response.status === 409) throw new DraftConflict('草稿有变更，请同步最新配置后重试。')
+    if (target && response.status === 404) throw new Error('智能体已归档或不存在。')
+    if (target && response.status === 503) throw new Error('草稿指定的模型暂不可用，请检查模型配置。')
     if (response.status === 422) throw new Error('请输入 1 至 2000 个字符的问题')
     if (!response.ok) throw new Error('请求失败，HTTP ' + response.status)
     throw new Error('服务未返回 SSE 数据流')
   }
 
+  if (target) {
+    const revision = Number(response.headers.get('X-Agent-Revision'))
+    if (revision !== target.revision) {
+      await response.body.cancel()
+      throw new Error('无法确认本次调试的草稿版本，请重新加载配置。')
+    }
+    onRevision?.(revision)
+  }
   const reader = response.body.pipeThrough(new TextDecoderStream('utf-8', { fatal: true })).getReader()
   let buffer = ''
   let ended = false

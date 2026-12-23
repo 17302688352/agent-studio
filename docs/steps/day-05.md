@@ -3,7 +3,7 @@
 | 步骤 | 交付内容 |
 | --- | --- |
 | 05.1 | 工作区、Agent 列表和基本信息，已验收 |
-| 05.2 | 双栏编辑器、模型选择、Prompt、生成参数、草稿保存与冲突处理，已验收 |
+| 05.2 | 双栏编辑器、模型选择、Prompt、生成参数、草稿保存与冲突处理，已提交 `0b1460b` |
 | 05.3 | 学习者手写草稿调试接口，校验修订号，在模型请求前结束数据库读取事务 |
 | 05.4 | 接入真实 SSE 调试，展示修订号、模型、耗时与 Token |
 | 05.5 | 全链路验收，保留首批问题、预期和实测表现 |
@@ -53,3 +53,59 @@
 ### 面试追问
 
 为什么收到 409 不能直接换新 revision 重试？PUT 会覆盖完整草稿。若只替换修订号，另一个窗口刚修改的 Token 上限也会被旧值覆盖。编辑器以原始快照为基准，仅把本地改过的字段带到最新版本。若同一字段两边都有修改，用户比较后选择保留本地或放弃。Prompt 按整段处理，不做逐行合并。确认保留只更新编辑内容，用户再次保存时仍由数据库检查 revision。
+
+## 05.3 · 基于已保存草稿的单轮流式调试（已验收）
+
+目标为 `POST /api/agents/{agent_id}/debug/stream`。请求体只包含 revision 和 question。revision 用于确认当前保存的草稿，开发库不保存历史草稿。已开始的运行使用读取时的配置。
+
+| 阶段 | 实现与验收目标 |
+| --- | --- |
+| A · 运行快照 | 复用 get_agent_draft，短事务读出同一行的 revision 与 draft。先校验资源、版本、草稿和模型，再生成不含凭据的不可变配置。用真实数据库检查成功、过期和读事务结束，不调用方舟 |
+| B · 模型与 SSE | 让既有流式调用接受本次模型、系统提示词和输出上限。保留独立调试默认行为，复用取消和错误处理 |
+| C · 注册与验收 | 流开始前完成业务校验，响应标识实际修订号。核对 HTTP 错误、SSE 事件和 OpenAPI，获授权后用真实模型验收 |
+
+前端编辑器接入见下文 05.4。
+
+### A · 真实数据库验收通过
+
+在仓库根目录用 `uv run --locked --offline --directory apps/api python -` 从标准输入执行一次性检查，使用应用的引擎和 Session 工厂，并在该引擎上监听事务与连接池事件。用 `git diff --check` 检查已跟踪文件的改动，未发现空白错误。
+
+在本地 PostgreSQL 直接查询「依赖升级助手」，将查询结果和服务端模型配置与 `prepare_debug_snapshot` 的返回值逐项比对。Agent ID、revision 2、由 ark-default 解析的模型 ID、115 字符的完整系统提示词和 max_tokens 1024 均匹配。快照拒绝字段赋值。传入 revision 1 触发 `AgentRevisionConflictError`。HTTP 状态码留到 C 验收。
+
+在 Session 仍打开时观察 SQLAlchemy 事件。成功路径经过 checkout → begin → commit → checkin，冲突路径经过 checkout → begin → rollback → checkin。两次退出后 `in_transaction()` 均为 False，独立验收连接池的借出数均为 0。后续查询复用了同一 PostgreSQL 后端连接。全程只读，未调用模型。
+
+### B · 模型请求体验收通过
+
+学习者在 [chat.py](../../apps/api/src/agent_studio/chat.py) 中给 `build_payload` 增加系统提示词与可选输出上限，给 `stream_reply` 增加模型选择和配置透传。通过 `uv run --locked --offline --directory apps/api python -` 在本地拦截 httpx2 发送前的 SDK 请求体，未向方舟发送请求。
+
+| 场景 | 实际请求 |
+| --- | --- |
+| 独立调试 | 默认模型、原 27 字符提示词，省略 max_tokens |
+| 依赖升级助手 revision 2 | 模型 ID 与快照一致、115 字符提示词与数据库全文一致、max_tokens 为 1024 |
+
+两者均包含原问题、stream 为 true 和 stream_options.include_usage 为 true。因当前两者模型相同，额外在本地传入不同模型名，确认覆盖生效。
+
+### C · 注册路由与验收
+
+从 main.py 提取 [chat_http.py](../../apps/api/src/agent_studio/chat_http.py)，避免 agents/router.py 反向导入应用入口。普通聊天与 Agent 调试共用 `sse_response(events, headers=...)`。它接收异步生成器，负责事件编码、安全错误提示、关闭生成器和 SSE 响应头。现有关闭用例改为直接传入生成器。
+
+- `uv run --locked --offline --directory apps/api python -m scripts.export_openapi --check` 通过，提取公共代码未改变原有接口契约。
+- `uv run --locked --offline --directory apps/api python -m pytest -q tests/test_chat_sse.py::test_closing_sse_closes_business_generator` 通过，提前关闭 SSE 时业务生成器也关闭。
+
+[agents/router.py](../../apps/api/src/agent_studio/agents/router.py) 先 await 运行快照，再创建事件流。成功响应通过 X-Agent-Revision 标识实际修订号。学习者已验收旧版本 409 和真实模型流式响应。在根目录运行 `pnpm api:generate` 与 `pnpm api:check` 均通过。
+
+通过 `uv run --locked --offline --directory apps/api python -` 一次性核对 16 种错误响应。对本地 8200 发出 13 个请求，覆盖版本冲突、2000 字与最大合法版本进入业务分支、空白、超长、非法版本、额外配置、缺字段、非法及不存在的 ID。另用真实 PostgreSQL 外层事务、保存点和 ASGI 入口验证未保存草稿 409、已归档 404、模型不可用 503。16 项均为 JSON，回滚后临时记录数为 0。未重复调用模型。
+
+面试时可以解释为什么业务校验要在创建 SSE 响应之前完成。响应头发出后 HTTP 状态码已经确定。提前校验可以用明确的 HTTP 错误阻止无效调用，流中的模型故障则通过 error 事件交给前端。
+
+## 05.4 · 编辑器单轮调试（待确认）
+
+- [AgentEditor.vue](../../apps/studio/src/features/editor/AgentEditor.vue) 管理草稿与冲突。[DraftPreview.vue](../../apps/studio/src/features/editor/DraftPreview.vue) 保留开场山景与草稿 JSON，加入问题输入、保存并发送、停止、回填与清空。切换视图时保留输入和本次结果。
+- [chat-stream.ts](../../apps/studio/src/chat-stream.ts) 根据调试目标选择端点。Agent 模式仅提交 question 和 revision，按 X-Agent-Revision 核对本次版本。[use-debug-run.ts](../../apps/studio/src/use-debug-run.ts) 复用计时、事件消费与取消。组装问题时不携带上一轮消息。
+- [DebugReply.vue](../../apps/studio/src/features/editor/DebugReply.vue) 使用 markdown-it 渲染，禁用原始 HTML 和图片加载，链接仅接受 HTTP(S)。完成状态可展开查看模型、首段、Token 和结束原因。
+
+运行 `pnpm --dir apps/studio build`，类型检查与生产构建通过。Edge 实测桌面和 390 × 844 窄屏、调试和 JSON 切换、修改输出上限后显示保存并发送、恢复配置、一次真实请求、展开详情及回填问题。未保存测试改动，数据库仍为 r2。没有额外付费请求验证停止和保存后发送，也未触发浏览器双窗口调试冲突。
+
+### 留给 05.5 的真实样本
+
+输入为「Vue 2 项目升级到 Vue 3 前，优先检查哪三项风险？请用三个短句回答。」预期覆盖依赖生态、破坏性 API、工具链，控制为三个短句。依赖升级助手 r2 实际覆盖三项，使用编号、代码和加粗，但回答偏长且另附说明，格式约束未完全满足。模型 deepseek-v4-1-flash-economy-261017，首段 4375 ms，总耗时 6.50 s，输入 124、输出 391、合计 515 tokens，结束原因 stop。本次为单样本观测，不能代表稳定性能。
