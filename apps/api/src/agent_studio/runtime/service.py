@@ -1,6 +1,7 @@
+from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_studio.agents.debug import AgentDraftNotConfiguredError
@@ -34,6 +35,15 @@ class TurnRequestConflictError(Exception):
 
 class ActiveTurnExistsError(Exception):
     pass
+
+
+type TurnFinalStatus = Literal[
+    "completed",
+    "failed",
+    "cancelled",
+    "timed_out",
+    "interrupted",
+]
 
 
 async def create_session(
@@ -262,3 +272,99 @@ async def create_turn(
         result = TurnRead.model_validate(turn)
 
     return result, True
+
+
+async def start_turn(
+    session: AsyncSession,
+    turn_id: UUID,
+) -> TurnRead | None:
+    async with session.begin():
+        stmt = (
+            update(Turn)
+            .where(
+                Turn.id == turn_id,
+                Turn.status == "pending",
+            )
+            .values(
+                status="running",
+            )
+            .returning(Turn)
+        )
+
+        turn = await session.scalar(stmt)
+        # 如果 turn 为 None，返回 None
+        if turn is None:
+            return None
+
+        # 2. 使用 TurnRead.model_validate 转换
+        result = TurnRead.model_validate(turn)
+
+    # 3. 事务结束后返回转换结果
+    return result
+
+
+async def finish_turn(
+    session: AsyncSession,
+    turn_id: UUID,
+    *,
+    status: TurnFinalStatus,
+    answer: str | None = None,
+    error_code: str | None = None,
+) -> TurnRead | None:
+    # 1. 只允许定义的 Turn 终态
+    if status not in (
+        "completed",
+        "failed",
+        "cancelled",
+        "timed_out",
+        "interrupted",
+    ):
+        raise ValueError("非法的 Turn 终态")
+
+    # 2. completed 必须包含非空白回答
+    if status == "completed" and (answer is None or not answer.strip()):
+        raise ValueError("completed 状态必须提供非空白回答")
+
+    # 3. completed 不允许携带 error_code
+    if status == "completed" and error_code is not None:
+        raise ValueError("completed 状态不能携带 error_code")
+
+    # 4. 非 completed 状态不允许携带 answer
+    if status != "completed" and answer is not None:
+        raise ValueError("非 completed 状态不能携带 answer")
+
+    # 5. failed、timed_out、interrupted 必须提供非空白 error_code
+    if status in ("failed", "timed_out", "interrupted") and (
+        error_code is None or not error_code.strip()
+    ):
+        raise ValueError(f"{status} 状态必须提供非空白 error_code")
+
+    allowed_statuses = (
+        ("pending", "running")
+        if status == "cancelled"
+        else ("running",)
+    )
+
+    async with session.begin():
+        stmt = (
+            update(Turn)
+            .where(
+                Turn.id == turn_id,
+                Turn.status.in_(allowed_statuses),
+            )
+            .values(
+                status=status,
+                answer=answer,
+                error_code=error_code,
+                finished_at=func.now(),
+            )
+            .returning(Turn)
+        )
+
+        turn = await session.scalar(stmt)
+        if turn is None:
+            return None
+
+        result = TurnRead.model_validate(turn)
+
+    return result

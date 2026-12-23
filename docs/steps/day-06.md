@@ -207,10 +207,34 @@ GRANT UPDATE (agent_revision) ON public.sessions TO studio_app;
 
 根目录 `pnpm api:generate`、`pnpm api:check`、`pnpm typecheck` 与 `git diff --check` 通过。在线契约与导出一致，POST turns 已声明 200、201、404、409、422。
 
-## 06.2-C · 状态迁移与并发一致性（待手写）
+## 06.2-C · 状态迁移与并发一致性（已验收）
 
 在 runtime/service.py 实现两个内部函数，不开放任意修改状态的 HTTP 接口。每次迁移在独立短事务中执行 UPDATE ... WHERE id = ... AND status ... RETURNING，返回 TurnRead 或 None。没有返回行表示当前调用未改变记录，调用方不得继续执行模型或重复发布完成事件。并发任务各使用独立的 AsyncSession。
 
 - start_turn 仅允许 pending 到 running。
 - finish_turn 仅允许从 running 进入 completed、failed、cancelled、timed_out 或 interrupted。取消也可从 pending 发起。终态、finished_at、answer 和 error_code 一次写入。成功保留非空正文，其他终态不写成功回答。终态不能再次迁移。
-- 待验证并发抢占、完成与取消竞争、迟到写入、锁释放和终态后下一轮创建。06.3 组装成功历史，06.4 再接执行与 SSE 订阅并处理终态事件的一致提交。
+
+### PostgreSQL 17.12 并发实测
+
+在 apps/api 用 `uv run --locked --offline --env-file ../../infra/.env python -` 通过标准输入执行临时验收脚本，使用迁移账号连接隔离库 agent_studio_migrations。先用独立事务锁住目标 Turn，每个竞争者用单独的 AsyncSession 调用真实服务函数。观察连接从 pg_stat_activity 确认所有 UPDATE 同时等待锁后再放行。
+
+| 场景 | 实际结果 |
+| --- | --- |
+| 10 路同时启动 | 1 路返回 running，9 路返回 None |
+| completed 与 cancelled 竞争，failed 与 completed 竞争 | 两组各有一次写入。本次分别由 completed、failed 胜出，业务不保证固定优先级 |
+| 3 路同时取消 pending | 1 路返回 cancelled，2 路返回 None |
+| 启动排在取消前，取消排在启动前 | 第一组依次返回 running、cancelled，第二组返回 cancelled、None。两组最后都为 cancelled |
+| 终态和内容 | 5 种终态均覆盖。独立连接回读状态、正文、错误码和结束时间与返回值一致。迟到的成功、失败、取消和再次启动均无法覆盖 |
+| 前置条件与资源 | pending 直接完成或失败无效。9 组非法参数被拒绝。连续建轮 1～9，FOR UPDATE NOWAIT 成功，连接池借出数归零 |
+
+两次实验均按临时 ID 清理，Agent、Session、Turn 数量恢复为 6/0/0，实验连接归零。未调用模型，未改 HTTP 契约。06.4 再接执行与 SSE 订阅，处理取消信号及终态事件的一致提交。
+
+**面试追问**　为什么启动和取消都能成功？两个 UPDATE 的前置条件不同。pending 可以启动，running 仍可取消。如果取消先提交，启动已找不到 pending 行。状态保护防止迟到的结果覆盖终态，停止已发出的模型请求还需要运行时主动取消。
+
+## 06.3 · 多轮上下文管理与历史裁剪（待手写）
+
+1. 在 runtime/context.py 从当前 Turn 取得会话 ID 和轮号。上限包含当前轮，必须大于等于 1。等于 1 时直接返回空历史。其余情况在短事务中选择同会话、轮号更小、已成功且有有效正文的问答，按轮号降序取最近 N−1 轮。
+2. 先恢复轮次正序，再将每对问答展开为 user、assistant。查询结束后释放连接。历史不含 system 或当前问题。裁剪只影响本次请求。
+3. chat.py 中 stream_reply 透传可选历史给 build_payload，后者依次放入 system、历史、当前 user。原有调用默认空历史。06.4 再接入执行流程。
+
+待验收同会话 T1、T2 成功，T3 失败，T4 成功，T5 取消，T6 为当前轮。上限为 3 时只带 T2 和 T4 两对问答，上限为 1 时只发 system 和 T6。另查空历史、其他会话及当前轮之后的记录不会混入。
