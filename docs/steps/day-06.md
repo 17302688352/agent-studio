@@ -257,4 +257,44 @@ GRANT UPDATE (agent_revision) ON public.sessions TO studio_app;
 - B 后台执行。建轮提交后只调度新轮，独立任务通过 start_turn 获得执行权，检查会话修订号、加载配置与历史，流式消费并保存文本，最后持久化回答或错误。任务独享数据库会话，等待模型时不占连接。
 - C SSE 与显式取消。订阅校验 Agent、Session、Turn 归属，按游标升序读取已提交事件。断开订阅只结束读取。显式取消赢得状态迁移后停止对应任务，已结束的轮次保留原结果。D09 再验收进程重启与取消传播。
 
-下一步由学习者手写 A，助手负责 Alembic、权限和真实并发验收。重点检查并发分配序号、取消后拒绝迟到文本、终态事件唯一和事件写入失败时状态同步回滚。
+### 06.4-A · 迁移和授权（已验收）
+
+在 apps/api 生成并核对 [5e4189ffc3a1](../../apps/api/migrations/versions/5e4189ffc3a1_create_turn_events.py)。只新增 turn_events、联合主键、外键、正序号约束和部分唯一索引 uq_turn_events_one_terminal。索引仅在 TurnEvent.__table_args__ 声明一次。
+
+```powershell
+uv run --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio_migrations revision --autogenerate -m "create turn events"
+uv run --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio_migrations upgrade 5e4189ffc3a1
+uv run --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio_migrations check
+uv run --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio upgrade 5e4189ffc3a1
+uv run --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio check
+```
+
+两库 check 无差异。仅在隔离库确认新表为空后额外执行 `downgrade 3913c9c288ed`，再升级和检查。降级会删除事件表。开发库单独授权，部署新环境时需按实际应用角色执行。
+
+```sql
+GRANT SELECT ON public.turn_events TO studio_app;
+GRANT INSERT (turn_id, sequence, event_type, payload) ON public.turn_events TO studio_app;
+```
+
+用开发库 studio_app 在外层回滚事务内调用真实服务，读到 1 delta、2 terminal。修改、删除、自行写 created_at 均返回 42501，回滚后核对临时 ID 无残留。隔离库沿用迁移账号，不扩展该库应用权限。
+
+### 并发与原子性
+
+在 apps/api 使用 `uv run --locked --offline --env-file ../../infra/.env python -` 运行临时脚本。隔离库 PostgreSQL 17.12，先锁住 Turn，逐个任务独立使用 AsyncSession，确认 pg_stat_activity 中所有连接等待锁后放行。
+
+| 实验 | 实际结果 |
+| --- | --- |
+| 12 路追加 delta | 12 条内容全部保留，序号连续 1～12。序号反映获得锁的顺序 |
+| 9 路完成、取消、失败竞争 | 仅 1 路赢得更新，本次为 completed。序号 13 是唯一终态 |
+| 7 路文本和 1 路取消竞争 | 本次 4 条文本先写入，第 5 条为 cancelled 终态，后续写入被拒绝。并发时允许先写入的文本数量变化 |
+| 直接违反数据库约束 | 第二条终态、重复序号分别命中部分唯一索引和联合主键，均为 23505。序号 0 返回 23514 |
+| 模拟终态插入失败 | 在独立外层事务中预置冲突终态，调用 finish_turn 触发 23505。保存点回滚后为 running，answer、error_code、finished_at 均为 NULL。撤销预置记录后原 delta 仍在，重试成功写入第 2 条终态 |
+| 其他边界 | pending 可直接取消，五种终态均有对应事件。FOR UPDATE NOWAIT 通过。隔离库 Agent、Session、Turn、TurnEvent 恢复 6/0/0/0，连接池借出数和实验连接数归零 |
+
+**面试追问**　为什么有唯一索引还需要行锁和事务？索引只保证每轮至多一条终态。所有写入者先锁同一条 Turn 才能安全计算下一个序号。状态条件阻止迟到的增量，统一事务保证终态事件写入失败时状态也回滚。
+
+### 06.4-B · 后台执行（待手写）
+
+在单个 API 进程内按 turn_id 持有 asyncio.Task。仅当 create_turn 返回 created=True 才调度，执行器仍以 start_turn 的返回值确认执行权。传 session_factory 和 ID，按会话锁定的 revision 读取草稿快照。短事务读历史、写事件，等待模型期间不借用连接。按上游顺序逐个处理 delta，只有收到完成信号才提交完整回答。正常退出前先回收任务再释放引擎。显式取消由 06.4-C 先提交取消终态，再停止对应任务。
+
+本次未调用方舟，也未改变 HTTP 契约。接入调度后，新建轮次会实际触发模型请求，验收前需区分本地定向验证和付费调用。

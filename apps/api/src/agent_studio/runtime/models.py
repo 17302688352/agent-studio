@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
@@ -14,6 +15,7 @@ from sqlalchemy import (
     text,
 )
 
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from agent_studio.database import Base
@@ -128,4 +130,38 @@ class Turn(Base):
     )
     finished_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
+    )
+
+
+class TurnEvent(Base):
+    __tablename__ = "turn_events"
+
+    __table_args__ = (
+        # 1. sequence 必须大于等于 1
+        CheckConstraint(
+            "sequence >= 1",
+            name="ck_turn_events_sequence_positive",
+        ),
+        # 2. 每个 Turn 最多只能拥有一个 terminal 事件
+        Index(
+            "uq_turn_events_one_terminal",
+            "turn_id",
+            unique=True,
+            postgresql_where=text("event_type = 'terminal'"),
+        ),
+    )
+
+    turn_id: Mapped[UUID] = mapped_column(
+        ForeignKey("turns.id"),
+        primary_key=True,
+    )
+    sequence: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+    )
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
     )

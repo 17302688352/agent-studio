@@ -1,0 +1,76 @@
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from agent_studio.runtime.models import Turn, TurnEvent
+
+
+async def append_event_locked(
+    session: AsyncSession,
+    *,
+    turn_id: UUID,
+    event_type: str,
+    payload: dict[str, Any],
+) -> TurnEvent:
+    # 1. 查询当前 Turn 最大的 sequence
+    max_sequence_stmt = (
+        select(func.max(TurnEvent.sequence))
+        .where(TurnEvent.turn_id == turn_id)
+    )
+    max_sequence = await session.scalar(max_sequence_stmt)
+
+    # 2. 计算下一个 sequence，从 1 开始
+    next_sequence = (max_sequence or 0) + 1
+
+    # 3. 创建 TurnEvent 对象
+    event = TurnEvent(
+        turn_id=turn_id,
+        sequence=next_sequence,
+        event_type=event_type,
+        payload=payload,
+    )
+
+    # 4. 添加到数据库会话
+    session.add(event)
+
+    # 5. 刷新以执行 INSERT
+    await session.flush()
+
+    # 6. 返回事件对象
+    return event
+
+
+async def append_delta(
+    session: AsyncSession,
+    *,
+    turn_id: UUID,
+    content: str,
+) -> TurnEvent | None:
+    async with session.begin():
+        # 1–3. 查询并锁定处于 running 状态的 Turn
+        stmt = (
+            select(Turn)
+            .where(
+                Turn.id == turn_id,
+                Turn.status == "running",
+            )
+            .with_for_update()
+        )
+        turn = await session.scalar(stmt)
+
+        # 4. 没有符合条件的记录时返回 None
+        if turn is None:
+            return None
+
+        # 5. 写入 delta 事件
+        event = await append_event_locked(
+            session,
+            turn_id=turn_id,
+            event_type="delta",
+            payload={"content": content},
+        )
+
+        # 6. 返回事件对象
+        return event

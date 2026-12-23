@@ -23,6 +23,7 @@ from agent_studio.runtime.schemas import (
     TurnPage,
     TurnRead,
 )
+from agent_studio.runtime.events import append_event_locked
 
 
 class SessionNotFoundError(Exception):
@@ -364,6 +365,17 @@ async def finish_turn(
         turn = await session.scalar(stmt)
         if turn is None:
             return None
+
+        # 写入 terminal 事件
+        await append_event_locked(
+            session,
+            turn_id=turn.id,
+            event_type="terminal",
+            payload={
+                "status": status,
+                "error_code": error_code,
+            },
+        )
 
         result = TurnRead.model_validate(turn)
 
