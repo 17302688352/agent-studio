@@ -74,6 +74,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agents/{agent_id}/debug/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 基于 Agent 草稿进行流式调试 */
+        post: operations["debug_agent_stream_endpoint_api_agents__agent_id__debug_stream_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agents/{agent_id}/draft": {
         parameters: {
             query?: never;
@@ -175,6 +192,13 @@ export interface components {
             description?: string | null;
             /** Name */
             name: string;
+        };
+        /** AgentDebugRequest */
+        AgentDebugRequest: {
+            /** Question */
+            question: string;
+            /** Revision */
+            revision: number;
         };
         /** AgentDraft */
         AgentDraft: {
@@ -546,6 +570,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    debug_agent_stream_endpoint_api_agents__agent_id__debug_stream_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentDebugRequest"];
+            };
+        };
+        responses: {
+            /** @description SSE 流式响应 */
+            200: {
+                headers: {
+                    /** @description 本次调试使用的草稿修订号 */
+                    "X-Agent-Revision"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Agent 不存在或已归档 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentError"];
+                };
+            };
+            /** @description 版本冲突或尚未配置草稿 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 草稿指定的模型不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentError"];
                 };
             };
         };

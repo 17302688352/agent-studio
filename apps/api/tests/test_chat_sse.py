@@ -1,14 +1,15 @@
 import asyncio
 import json
 from contextlib import aclosing
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
 from agent_studio.chat import ReplyDelta, ReplyDone
-from agent_studio.main import app, encode_sse, stream_sse
+from agent_studio.chat_http import encode_sse, stream_sse
+from agent_studio.main import app
 
 PATH = "/api/chat/stream"
 
@@ -69,10 +70,9 @@ async def test_closing_sse_closes_business_generator():
         finally:
             closed = True
 
-    with patch("agent_studio.main.stream_reply", replies):
-        async with aclosing(stream_sse("首段")) as stream:
-            assert "首段" in await anext(stream)
-        assert closed
+    async with aclosing(stream_sse(replies("首段"))) as stream:
+        assert "首段" in await anext(stream)
+    assert closed
 
 
 @pytest.mark.anyio

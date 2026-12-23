@@ -32,6 +32,8 @@ from agent_studio.exceptions import (
 # 模型服务地址
 ARK_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3"
 
+DEFAULT_SYSTEM_PROMPT = "你是一名专业的 AI 应用工程师，请使用中文简洁回答。"
+
 logger = logging.getLogger(__name__)
 
 
@@ -72,13 +74,16 @@ ReplyEvent = ReplyDelta | ReplyDone
 def build_payload(
     model_id: str,
     question: str,
+    *,
+    system_prompt: str = DEFAULT_SYSTEM_PROMPT,
+    max_tokens: int | None = None,
 ) -> dict[str, object]:
-    return {
+    payload: dict[str, object] = {
         "model": model_id,
         "messages": [
             {
                 "role": "system",
-                "content": "你是一名专业的 AI 应用工程师，请使用中文简洁回答。",
+                "content": system_prompt,
             },
             {
                 "role": "user",
@@ -87,6 +92,10 @@ def build_payload(
         ],
         "stream": False,
     }
+    if max_tokens is not None:
+        payload["max_tokens"] = max_tokens
+
+    return payload
 
 
 async def generate_reply(question: str) -> ChatResponse:
@@ -160,14 +169,27 @@ async def generate_reply(question: str) -> ChatResponse:
 
 async def stream_reply(
     question: str,
+    *,
+    model_id: str | None = None,
+    system_prompt: str = DEFAULT_SYSTEM_PROMPT,
+    max_tokens: int | None = None,
 ) -> AsyncGenerator[ReplyEvent, None]:
     try:
         settings = ArkSettings()
     except ValidationError as exc:
         raise ModelConfigError("模型配置无效") from exc
 
+    resolved_model_id = (
+        settings.model_id if model_id is None else model_id
+    )
+
     payload = {
-        **build_payload(model_id=settings.model_id, question=question),
+        **build_payload(
+            model_id=resolved_model_id,
+            question=question,
+            system_prompt=system_prompt,
+            max_tokens=max_tokens,
+        ),
         "stream": True,
         "stream_options": {"include_usage": True},
     }
@@ -175,7 +197,7 @@ async def stream_reply(
     finish_reason: str | None = None
     usage = None
     has_content = False
-    model = settings.model_id
+    model = resolved_model_id
 
     async with AsyncOpenAI(
         api_key=settings.api_key.get_secret_value(),

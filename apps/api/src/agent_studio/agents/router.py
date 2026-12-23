@@ -2,11 +2,17 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent_studio.agents.debug import (
+    AgentDraftNotConfiguredError,
+    prepare_debug_snapshot,
+)
 from agent_studio.agents.schemas import (
     AgentArchive,
     AgentCreate,
+    AgentDebugRequest,
     AgentDraftRead,
     AgentDraftSave,
     AgentError,
@@ -26,6 +32,8 @@ from agent_studio.agents.service import (
     save_agent_draft,
     update_agent,
 )
+from agent_studio.chat import stream_reply
+from agent_studio.chat_http import SSE_RESPONSE, sse_response
 from agent_studio.database import get_session
 
 NOT_FOUND = {404: {"model": AgentError, "description": "Agent 不存在或已归档"}}
@@ -192,3 +200,74 @@ async def save_agent_draft_endpoint(
             status_code=status.HTTP_409_CONFLICT,
             detail="Agent 已被其他操作修改，请刷新后重试",
         ) from exc
+
+
+@router.post(
+    "/{agent_id}/debug/stream",
+    summary="基于 Agent 草稿进行流式调试",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            **SSE_RESPONSE,
+            "headers": {
+                "X-Agent-Revision": {
+                    "description": "本次调试使用的草稿修订号",
+                    "schema": {"type": "integer"},
+                },
+            },
+        },
+        **NOT_FOUND,
+        409: {
+            "model": AgentError,
+            "description": "版本冲突或尚未配置草稿",
+        },
+        503: {
+            "model": AgentError,
+            "description": "草稿指定的模型不可用",
+        },
+    },
+)
+async def debug_agent_stream_endpoint(
+    agent_id: UUID,
+    body: AgentDebugRequest,
+    session: AsyncSession = Depends(get_session),
+) -> StreamingResponse:
+    try:
+        snapshot = await prepare_debug_snapshot(
+            session=session,
+            agent_id=agent_id,
+            revision=body.revision,
+        )
+    except AgentNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Agent 不存在或已归档",
+        ) from exc
+    except AgentRevisionConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Agent 已被修改，请刷新后重试",
+        ) from exc
+    except AgentDraftNotConfiguredError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="请先保存 Agent 草稿",
+        ) from exc
+    except AgentModelNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="草稿指定的模型暂不可用",
+        ) from exc
+
+    events = stream_reply(
+        question=body.question,
+        model_id=snapshot.model_id,
+        system_prompt=snapshot.system_prompt,
+        max_tokens=snapshot.max_tokens,
+    )
+    return sse_response(
+        events,
+        headers={
+            "X-Agent-Revision": str(snapshot.revision),
+        },
+    )

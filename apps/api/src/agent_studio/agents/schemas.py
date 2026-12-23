@@ -98,3 +98,13 @@ class AgentDraftRead(BaseModel):
 
 class AgentError(BaseModel):
     detail: str
+
+
+class AgentDebugRequest(BaseModel):
+    model_config = ConfigDict(
+        str_strip_whitespace=True,
+        extra="forbid",
+    )
+
+    revision: ExpectedRevision
+    question: str = Field(min_length=1, max_length=2000)

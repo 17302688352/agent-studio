@@ -44,6 +44,29 @@
         "title": "AgentCreate",
         "type": "object"
       },
+      "AgentDebugRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "question": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "revision": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "question"
+        ],
+        "title": "AgentDebugRequest",
+        "type": "object"
+      },
       "AgentDraft": {
         "additionalProperties": false,
         "properties": {
@@ -760,6 +783,97 @@
           }
         },
         "summary": "归档 Agent",
+        "tags": [
+          "Agents"
+        ]
+      }
+    },
+    "/api/agents/{agent_id}/debug/stream": {
+      "post": {
+        "operationId": "debug_agent_stream_endpoint_api_agents__agent_id__debug_stream_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentDebugRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "SSE 流式响应",
+            "headers": {
+              "X-Agent-Revision": {
+                "description": "本次调试使用的草稿修订号",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentError"
+                }
+              }
+            },
+            "description": "Agent 不存在或已归档"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentError"
+                }
+              }
+            },
+            "description": "版本冲突或尚未配置草稿"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentError"
+                }
+              }
+            },
+            "description": "草稿指定的模型不可用"
+          }
+        },
+        "summary": "基于 Agent 草稿进行流式调试",
         "tags": [
           "Agents"
         ]
