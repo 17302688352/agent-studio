@@ -1,7 +1,7 @@
 import anyio
 import asyncio
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from json import JSONDecodeError
 from typing import Literal
 
@@ -77,6 +77,7 @@ def build_payload(
     *,
     system_prompt: str = DEFAULT_SYSTEM_PROMPT,
     max_tokens: int | None = None,
+    history: Sequence[dict[str, str]] = (),
 ) -> dict[str, object]:
     payload: dict[str, object] = {
         "model": model_id,
@@ -85,6 +86,7 @@ def build_payload(
                 "role": "system",
                 "content": system_prompt,
             },
+            *history,
             {
                 "role": "user",
                 "content": question,
@@ -173,6 +175,7 @@ async def stream_reply(
     model_id: str | None = None,
     system_prompt: str = DEFAULT_SYSTEM_PROMPT,
     max_tokens: int | None = None,
+    history: Sequence[dict[str, str]] = (),
 ) -> AsyncGenerator[ReplyEvent, None]:
     try:
         settings = ArkSettings()
@@ -189,6 +192,7 @@ async def stream_reply(
             question=question,
             system_prompt=system_prompt,
             max_tokens=max_tokens,
+            history=history,
         ),
         "stream": True,
         "stream_options": {"include_usage": True},
