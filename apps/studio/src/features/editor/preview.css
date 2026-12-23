@@ -1,15 +1,22 @@
 .preview {
+  position: relative;
   --inset: clamp(16px, 2vw, 32px);
   min-width: 0; min-height: 0; display: flex; flex-direction: column;
   border-radius: 19px; background: #f7f7f6; overflow: hidden; container-type: inline-size;
 }
-.preview-tabs, .preview-tabs button, .composer-tools, .run-actions { display: flex; align-items: center }
+.preview-tabs, .preview-tabs button, .composer-tools { display: flex; align-items: center }
 .preview-tabs { margin: 18px 20px 0; gap: 4px }
 .preview-tabs button { gap: 7px; color: var(--muted); font-size: 13px; padding: 8px 12px; border-radius: 10px; white-space: nowrap }
 .preview-tabs button:hover { color: var(--ink) }
 .preview-tabs button[aria-pressed=true] { background: white; color: var(--ink); font-weight: 550; box-shadow: 0 1px 3px #1515200b }
 .preview-tabs .live-dot { width: 6px; height: 6px; border-radius: 50%; background: #30a371 }
 .playground { flex: 1; min-height: 0; display: flex; flex-direction: column }
+.reading { flex: 1; display: grid; place-items: center; color: var(--muted); font-size: 13px }
+.exchange + .exchange { margin-top: 32px }
+.conversation-error { display: flex; align-items: center; gap: 10px; color: var(--danger); font-size: 13px; margin: 0 4px 12px }
+.conversation-error button { gap: 4px; color: var(--ink); white-space: nowrap }
+.conversation-error button:hover { text-decoration: underline }
+.conversation-error .lucide { width: 14px; height: 14px }
 .stage, .json { flex: 1; min-height: 0; overflow: auto }
 .stage { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 28px; isolation: isolate }
 .scene {
@@ -33,17 +40,24 @@
 .json pre { color: #334159; font: 13px/1.9 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text }
 
 .run-history {
-  flex: 1; min-height: 0; padding: 28px calc(var(--inset) + 6px) 18px;
+  overflow-anchor: none; scroll-padding-bottom: 14px;
+  flex: 1; min-height: 0; padding: 24px calc(var(--inset) + 6px) 14px;
   overflow: auto; scrollbar-width: thin; overscroll-behavior: contain;
+  mask-image: linear-gradient(transparent, black 16px);
+}
+.question-row { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin-bottom: 22px }
+.edit-question { color: var(--muted); flex: none; width: 30px; height: 30px; border-radius: 50% }
+.edit-question:hover { background: #0000000a; color: var(--ink) }
+.edit-question .lucide { width: 15px; height: 15px }
+@media (hover: hover) {
+  .question-row:not(:hover, :focus-within) .edit-question { opacity: 0 }
 }
 .user-prompt {
-  width: fit-content; max-width: 90%; margin: 0 0 26px auto; padding: 11px 17px; background: white;
+  min-width: 0; max-width: 90%; padding: 11px 17px; background: white;
   border-radius: 19px 19px 5px 19px; white-space: pre-wrap; font-size: 15px; line-height: 1.75; overflow-wrap: anywhere;
 }
-.run-actions { gap: 16px; margin-top: 8px }
-.run-actions button, .composer-tools .configure { color: var(--secondary); font-size: 12px; gap: 6px; padding-block: 4px }
-.run-actions .lucide { width: 14px; height: 14px }
-.run-actions button:hover, .composer-tools .configure:hover { color: var(--ink); text-decoration: underline }
+.composer-tools .configure { color: var(--secondary); font-size: 12px; padding-block: 4px }
+.composer-tools .configure:hover { color: var(--ink); text-decoration: underline }
 .compose-area { position: relative; margin: 8px var(--inset) 17px; flex: none }
 .compose-area .to-bottom {
   position: absolute; left: 50%; top: -46px; transform: translateX(-50%); width: 34px; height: 34px;
@@ -73,7 +87,7 @@
 @container (max-width: 435px) {
   .preview-tabs { margin: 12px 10px 0 }
   .preview-tabs button { padding: 8px; gap: 4px; font-size: 12px }
-  .preview-tabs .push { font-size: 0; gap: 0 }
+  .preview-tabs > button.push { font-size: 0; gap: 0 }
   .preview .stage, .preview .json { padding: 20px }
   .preview .stage h2 { font-size: 21px }
   .preview .scene { width: clamp(80px, 15vh, 124px) }

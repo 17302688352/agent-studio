@@ -1,4 +1,5 @@
 import type { components, paths } from '@agent-studio/sdk/openapi'
+import { readFrames } from '@agent-studio/sdk/sse'
 
 export type TokenUsage = components['schemas']['TokenUsage']
 type StreamRequest = paths['/api/chat/stream']['post']['requestBody']['content']['application/json']
@@ -117,30 +118,11 @@ export async function* streamChat(
     }
     onRevision?.(revision)
   }
-  const reader = response.body.pipeThrough(new TextDecoderStream('utf-8', { fatal: true })).getReader()
-  let buffer = ''
-  let ended = false
-  try {
-    while (true) {
-      const { value, done } = await reader.read()
-      if (done) {
-        ended = true
-        throw new Error('连接意外中断，未收到结束事件')
-      }
-      buffer += value
-      // 只消费完整事件。CRLF 和事件分隔符都可能被拆到下一次读取。
-      let boundary
-      while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
-        const frame = buffer.slice(0, boundary.index)
-        buffer = buffer.slice(boundary.index + boundary[0].length)
-        const event = parseSSEFrame(frame)
-        if (!event) continue
-        yield event
-        if (event.type !== 'delta') return
-      }
-    }
-  } finally {
-    if (!ended) await reader.cancel().catch(() => {})
-    reader.releaseLock()
+  for await (const frame of readFrames(response.body)) {
+    const event = parseSSEFrame(frame)
+    if (!event) continue
+    yield event
+    if (event.type !== 'delta') return
   }
+  throw new Error('连接意外中断，未收到结束事件')
 }

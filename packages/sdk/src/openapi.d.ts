@@ -145,6 +145,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agents/{agent_id}/sessions/{session_id}/turns/{turn_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 取消任务执行 */
+        post: operations["cancel_turn_endpoint_api_agents__agent_id__sessions__session_id__turns__turn_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/{agent_id}/sessions/{session_id}/turns/{turn_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 订阅任务执行事件 */
+        get: operations["subscribe_turn_events_endpoint_api_agents__agent_id__sessions__session_id__turns__turn_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chat": {
         parameters: {
             query?: never;
@@ -346,6 +380,20 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** ReplyDone */
+        ReplyDone: {
+            /** Finish Reason */
+            finish_reason: string;
+            /** Model */
+            model: string;
+            /**
+             * Type
+             * @default done
+             * @constant
+             */
+            type: "done";
+            usage?: components["schemas"]["TokenUsage"] | null;
+        };
         /** RuntimeErrorResponse */
         RuntimeErrorResponse: {
             /** Detail */
@@ -359,7 +407,7 @@ export interface components {
         /** SessionPage */
         SessionPage: {
             /** Items */
-            items: components["schemas"]["SessionRead"][];
+            items: components["schemas"]["SessionSummary"][];
             /** Page */
             page: number;
             /** Page Size */
@@ -387,6 +435,30 @@ export interface components {
              */
             id: string;
         };
+        /** SessionSummary */
+        SessionSummary: {
+            /** Active */
+            active: boolean;
+            /**
+             * Agent Id
+             * Format: uuid
+             */
+            agent_id: string;
+            /** Agent Revision */
+            agent_revision: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string | null;
+        };
         /** TokenUsage */
         TokenUsage: {
             /** Completion Tokens */
@@ -406,10 +478,46 @@ export interface components {
              */
             request_id: string;
         };
+        /** TurnHistoryItem */
+        TurnHistoryItem: {
+            /** Answer */
+            answer: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Error Code */
+            error_code: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Question */
+            question: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            result: components["schemas"]["ReplyDone"] | null;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** Status */
+            status: string;
+            /** Turn No */
+            turn_no: number;
+        };
         /** TurnPage */
         TurnPage: {
             /** Items */
-            items: components["schemas"]["TurnRead"][];
+            items: components["schemas"]["TurnHistoryItem"][];
             /** Page */
             page: number;
             /** Page Size */
@@ -1049,6 +1157,92 @@ export interface operations {
             };
             /** @description 请求冲突、配置变更或已有活跃轮次 */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimeErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_turn_endpoint_api_agents__agent_id__sessions__session_id__turns__turn_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+                session_id: string;
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurnRead"];
+                };
+            };
+            /** @description 任务不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimeErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    subscribe_turn_events_endpoint_api_agents__agent_id__sessions__session_id__turns__turn_id__events_get: {
+        parameters: {
+            query?: {
+                after?: number;
+            };
+            header?: never;
+            path: {
+                agent_id: string;
+                session_id: string;
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SSE 流式响应 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description 任务不存在 */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

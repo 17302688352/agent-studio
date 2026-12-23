@@ -310,8 +310,40 @@ GRANT INSERT (turn_id, sequence, event_type, payload) ON public.turn_events TO s
 
 **面试追问**　为什么在任务管理器处理服务关停？协程第一次执行前就可能被取消，协程内部的异常处理覆盖不到。强杀、断电等未执行 lifespan 清理的情况仍需 D09 启动恢复。隔离库各次实验后 Agent、Session、Turn、TurnEvent 数量恢复至 6/0/0/0。本步 HTTP 契约无变化。
 
-### 06.4-C · SSE 订阅、事件补读与显式取消（待手写）
+### 06.4-C · SSE 订阅、事件补读与显式取消（已验收）
 
 以 `/api/agents/{agent_id}/sessions/{session_id}/turns/{turn_id}` 为前缀。GET events 和 POST cancel 共用归属校验，包含未归档的 Agent、Session 和 Turn。SSE 响应发出前处理 404。按 sequence 升序分批读取大于 after 的已提交事件，事件 id 使用 sequence，游标只随实际发出的事件前进。每批短事务先查状态再查增量，离开事务才 yield 或等待。读到 terminal 即结束，已读完终态的重连应及时结束。断开只结束订阅。
 
-显式取消先通过 finish_turn 写 cancelled 和 terminal，仅更新成功者调用管理器 cancel。没有更新时重读当前结果，保持已提交的终态。验收覆盖断线补读、跨会话访问、空批次、重复取消、完成竞争和资源释放。修改路由后再生成 OpenAPI 与 TypeScript 类型。
+显式取消先通过 finish_turn 写 cancelled 和 terminal，仅更新成功者调用管理器 cancel。没有更新时重读当前结果，保持已提交的终态。
+
+修正 read_event_batch 原先先读事件、再开启新事务读取状态的顺序。即使两次查询处在同一个 READ COMMITTED 事务里，先读到空批次、再读到新提交的终态也可能漏发最后一条事件。先读状态再读事件能保证看到终态时也能读取同事务提交的事件。after 限制为非负 PostgreSQL Integer。
+
+为编辑器补充两个只读投影。会话列表返回首问标题和活跃标记，无需按会话逐个查询。成功终态从 ReplyDone 保存模型、结束原因及可选用量，历史通过外连接返回 result。旧记录缺失时为 null。没有新表或迁移。
+
+在 apps/api 用 `uv run --locked --offline --env-file ../../infra/.env python -` 启动临时 Uvicorn 和本机可控 HTTP 上游，使用真实 SDK、SSE 和 PostgreSQL 隔离库。未调用方舟。
+
+- 第 1 条断开，Turn 仍为 running，after=1 补回后 7 条，正文与历史一致。终态游标立即读到空流。216 条记录跨三批，隐藏一条内部事件，after=100 与完整结果的后缀一致。
+- 6 路并发取消仅写一个 terminal，上游连接关闭，已完成任务再次取消也保持 completed。错误 Agent、Session、Turn 返回 404，非法游标返回 422。
+- 空闲时轮询会短暂借用连接，批次之间归还。结束后后台任务和借出连接归零。临时数据清理后为 6/0/0/0。根目录 pnpm api:generate、pnpm api:check 和 pnpm typecheck 通过。
+- 独立空闲订阅观察到两批之间 94～110 ms 无借出连接。断开后连续 400 ms 没有新增借用或归还，Turn 仍是 running。显式取消后清理数据。
+
+### 06.5 · Studio 多轮调试（已验收）
+
+| 模块 | 责任 |
+| --- | --- |
+| [sdk/sse.ts](../../packages/sdk/src/sse.ts) | 共用 UTF-8 解码与完整帧切分，提前退出时取消读取 |
+| [sdk/runtime.ts](../../packages/sdk/src/runtime.ts) | 基于 OpenAPI 类型处理会话、轮次、取消及 SSE 事件 |
+| [useConversation.ts](../../apps/studio/src/features/editor/useConversation.ts) | 当前会话、输入暂存、创建请求 ID、订阅游标、断流重连与停止 |
+| [SessionPicker.vue](../../apps/studio/src/features/editor/SessionPicker.vue) | 分页历史列表、新对话入口、修订号和活跃状态 |
+| [DraftPreview.vue](../../apps/studio/src/features/editor/DraftPreview.vue) | 多轮渲染、草稿保存后发送、阅读位置与输入交互 |
+
+会话在第一次发送时创建。当前标签页仅在 sessionStorage 保存会话 ID 和修订号，未发送的输入仅在当前编辑器内存中保留。断流时从已消费的 id 最多自动重试三次，再提供手动重连。刷新或重新选中活跃会话时，先读已保存轮次，再从 0 重建本轮增量。取消或失败的片段只在当前页面临时展示，重新读取历史按 turns.answer 展示，仅成功问答进入下一次上下文。
+
+在根目录执行 `pnpm --dir apps/studio run build` 和 `pnpm test:studio`。生产构建通过，既有流解析用例 16/16。通过临时 `uv run --locked --offline --with playwright --env-file ../../infra/.env python -` 脚本在 apps/api 使用本机 Chrome 加载生产构建。HTTP、SSE、数据库与 SDK 使用项目实现，上游由本机发送可控流，示例 Token 用于校验展示。未向方舟发出新请求。
+
+- 首帧后强制断流，浏览器从 after=1 再订阅，首段只出现一次。连续追问时第二次上游请求包含 system、上一轮问答和新问题。刷新仍显示两轮和各自用量。
+- 切到其他会话时原任务继续，切回可恢复生成并停止。刻意丢弃成功建轮的 HTTP 响应，点击重试复用相同 request_id，上游只执行一次。
+- 保存新 Prompt 后通过 r2 新会话发送，只有 system 和新问题。历史能回看 r1。检查 320、375、390、440、768、1080 和桌面宽度，修正窄屏标题及隐藏后恢复滚动位置。开发服务 5176 实测可打开历史会话菜单。
+- 隔离库清理后 Agent、Session、Turn、TurnEvent 为 6/0/0/0。真实方舟调用凭据和观测结果沿用 06.4-B，未重复付费。浏览器首段从本次建轮请求开始计时，只展示当前新发起的请求。
+
+**面试追问**　请求响应丢失和流式连接中断有什么区别？前者用同一 request_id 重放创建请求，避免重复执行。后者保留 turn_id 和最后消费的 sequence，只补读缺失事件，不再次建轮。

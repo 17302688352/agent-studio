@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { Check, ChevronDown, Copy } from '@lucide/vue'
 import MarkdownIt from 'markdown-it'
-import type { ReplyDone } from '../../chat-stream'
+import type { Turn } from '@agent-studio/sdk/runtime'
 import AgentIcon from '../agents/AgentIcon.vue'
 import { useCopy } from './useCopy'
 
@@ -14,7 +14,7 @@ const props = defineProps<{
   answer: string
   elapsed: number
   firstText: number | null
-  result: ReplyDone | null
+  result: Turn['result']
   error: string
 }>()
 const { copy, feedback } = useCopy()
@@ -38,6 +38,7 @@ const usage = computed(() => props.result?.usage)
     <div v-if="answer" class="reply" v-html="html"></div>
     <p v-if="error" class="problem-text" role="alert">{{ error }}</p>
     <p v-if="phase === 'stopped'" class="notice" role="status">已停止生成</p>
+    <p v-if="phase === 'completed' && !result" class="notice">已完成 · {{ (elapsed / 1000).toFixed(2) }} s</p>
     <p v-if="result?.finish_reason === 'length'" class="notice">已达到输出上限，回答可能不完整。</p>
     <details v-if="result">
       <summary>
@@ -57,7 +58,7 @@ const usage = computed(() => props.result?.usage)
 <style scoped>
 article { min-width: 0; overflow-wrap: anywhere }
 header, summary, .pending, .copy { display: flex; align-items: center; gap: 8px }
-header { margin-bottom: 14px; height: 30px }
+header { margin-bottom: 10px; height: 30px }
 header strong { font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 header span, .copy, details, .pending, .notice { color: var(--secondary); font-size: 12px; font-variant-numeric: tabular-nums }
 header .agent-icon { width: 26px; height: 26px; border-radius: 8px; flex: none }
@@ -68,7 +69,7 @@ header .agent-icon { width: 26px; height: 26px; border-radius: 8px; flex: none }
 i { width: 6px; height: 6px; background: #30a371; border-radius: 50% }
 .pending i { background: #747caa; animation: breathe 1s alternate infinite }
 @keyframes breathe { to { opacity: .3 } }
-details { margin-top: 16px }
+details { margin-top: 12px }
 summary { cursor: pointer; width: fit-content; list-style: none; padding: 4px 0; flex-wrap: wrap }
 summary::-webkit-details-marker { display: none }
 summary span::before { content: '·'; margin-right: 8px }
