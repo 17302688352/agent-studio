@@ -1,0 +1,166 @@
+# D06 · 从单轮调试到多轮会话
+
+## 06.1 · Session、Turn、Message（已验收）
+
+[D05 的 build_payload](../../apps/api/src/agent_studio/chat.py) 每次组装 system 和当前 user。即使两次请求用同一个 Agent 和同一个 revision，模型也看不到上一次回答。D06 由服务端选择历史并组成下一次请求。
+
+### 用一次真实的工具调用划分边界
+
+[D02 的 npm 实验](../../apps/api/scripts/ark_tool_call.py) 当时没有写会话表。按 D06 的概念复盘，用户提交了一次任务，只有一个 Turn。下面省略 system 和具体参数。
+
+| 顺序 | 角色 | 含义 | 谁消费 |
+| --- | --- | --- | --- |
+| 1 | user | 查询 Vue 在 npm 上的 latest | 第一次模型决策 |
+| 2 | assistant | 提出 get_npm_latest 工具调用，带调用 ID | 运行时校验并调度工具 |
+| 3 | tool | 通过 tool_call_id 回填查询结果 | 第二次模型决策，连同前面的消息一起提交 |
+| 4 | assistant | 根据查询结果生成最终答复 | 用户和后续对话 |
+
+两次模型调用，一次工具执行。默认聊天界面只需要显示问题和最终回答。第二次模型请求再次带上问题，不会新增一轮。工具请求可以只有结构化参数，正文为空。
+
+### 对象关系与持久化
+
+一个 Agent 可有多个独立会话。每个会话从零轮开始。一次被接受的输入到终态构成一个 Turn。业务会话跨多个 HTTP 请求，SQLAlchemy AsyncSession 负责一段数据库工作。建轮与完成各用一个短事务，等待模型时释放连接。
+
+| 拟建表 | ORM 类 | 首批字段与用途 |
+| --- | --- | --- |
+| sessions | ConversationSession | id、agent_id、agent_revision、created_at。定位对话与调试配置的修订号 |
+| turns | Turn | id、session_id、turn_no、request_id、question、answer、status、error_code、created_at、finished_at。定位一次执行及结果 |
+
+调试会话记录开会时的修订号。新建轮次时检查当前 Agent 仍可用且修订匹配，再取执行快照。若修订已变，保留旧对话并提示新建会话。只把 agent_id 设为指向 agents.id 的外键。agents.revision 会更新，不能用它恢复旧草稿。正式发布后的会话再绑定不可变版本。
+
+D06 以 question 和成功后的 answer 为可读历史的来源。运行中或失败时 answer 允许为空。向模型发请求时再按角色组装 Message，system 取自本次执行配置。多个 SSE delta 可组成一条回答，done 和 error 属于执行事件。只读 turns 无法复盘工具调用的全部细节。后续由运行事件记录执行过程，工具调用和结果按调用 ID 关联。确实需要独立查询、引用或编辑消息时再考虑消息表。
+
+### 用反例检验约束
+
+| 情况 | 预期行为 | 落地位置 |
+| --- | --- | --- |
+| 提交成功但 HTTP 响应丢失 | 相同会话、请求 ID 和相同输入返回原轮。相同 ID 换了输入返回冲突 | 会话内请求 ID 唯一。服务先识别重试，再检查新任务资格。接入身份后先校验会话归属 |
+| 同一会话两个标签同时发送不同任务 | 只允许一个活跃轮次，避免两轮依赖相同的旧上下文 | 建轮短事务锁会话行，数据库用活跃状态的部分唯一索引兜底 |
+| 两轮创建时间相同 | 历史顺序仍然确定 | turn_no 为会话内单调递增正整数，(session_id, turn_no) 唯一。锁定会话后分配 |
+| 本轮失败或取消 | 保留输入与状态供查看，不拼入后续成功历史 | 只取成功轮。完成时以状态条件更新，防止迟到的结果覆盖终态 |
+
+### 上下文窗口演算
+
+假设 T1 成功，T2 失败，T3 是当前问题，上下文轮数为 2。先限定会话，筛选当前轮以前的成功记录，再按 turn_no 降序取 1 轮，恢复时间顺序。最终消息顺序为 system、T1.user、T1.assistant、T3.user。若上限为 1，只传 system 和 T3.user。只裁剪本次请求，保留数据库历史。
+
+### 06.1-B · 手写两个模型（已验收）
+
+学习者在 [runtime/models.py](../../apps/api/src/agent_studio/runtime/models.py) 手写模型，沿用 [Agent 模型](../../apps/api/src/agent_studio/agents/models.py) 的 Base、UUID、时区时间和服务端默认值。会话、轮次主键由 PostgreSQL 生成。request_id 由客户端生成并在重试时复用。turn_no 由服务在建轮事务中分配。二者都不设数据库默认值。
+
+| 约束 | 规则 |
+| --- | --- |
+| 外键 | sessions.agent_id 指向 agents.id，turns.session_id 指向 sessions.id。保留默认删除行为，避免误删历史 |
+| 数值检查 | agent_revision 与 turn_no 均大于 0 |
+| 联合唯一 | 同一 session_id 内 request_id 和 turn_no 分别唯一 |
+| 状态检查 | status 使用 VARCHAR(24)，默认 pending。活跃态为 pending、running，终态为 completed、failed、cancelled、timed_out、interrupted。活跃时 finished_at 为空，终态时必须有值 |
+| 部分唯一索引 | 仅对活跃轮次的 session_id 强制唯一，pending 与 running 共用一个名额 |
+
+状态检查只能判定单行的新值是否合法。后续服务用带旧状态条件的 UPDATE 控制状态迁移，避免迟到的结果再次改写终态。
+
+### 06.1-B · 实际建表 SQL
+
+在 apps/api 通过 `uv run --locked --offline python -` 加载 Agent、ConversationSession 和 Turn，分别用 SQLAlchemy 的 CreateTable 和 CreateIndex 编译 PostgreSQL 方言。前者输出表和表内约束，后者输出独立的部分唯一索引。以下只调整空白并补语句结束符。不要在目标库手动执行这份 SQL，交给 Alembic 管理。
+
+```sql
+CREATE TABLE sessions (
+    id UUID DEFAULT gen_random_uuid() NOT NULL,
+    agent_id UUID NOT NULL,
+    agent_revision INTEGER NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT ck_sessions_agent_revision_positive CHECK (agent_revision >= 1),
+    FOREIGN KEY(agent_id) REFERENCES agents (id)
+);
+
+CREATE TABLE turns (
+    id UUID DEFAULT gen_random_uuid() NOT NULL,
+    session_id UUID NOT NULL,
+    turn_no INTEGER NOT NULL,
+    request_id UUID NOT NULL,
+    question TEXT NOT NULL,
+    answer TEXT,
+    status VARCHAR(24) DEFAULT 'pending' NOT NULL,
+    error_code VARCHAR(64),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    finished_at TIMESTAMP WITH TIME ZONE,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_turns_session_request UNIQUE (session_id, request_id),
+    CONSTRAINT uq_turns_session_turn_no UNIQUE (session_id, turn_no),
+    CONSTRAINT ck_turns_turn_no_positive CHECK (turn_no >= 1),
+    CONSTRAINT ck_turns_status CHECK (
+            status IN (
+                'pending',
+                'running',
+                'completed',
+                'failed',
+                'cancelled',
+                'timed_out',
+                'interrupted'
+            )
+            ),
+    CONSTRAINT ck_turns_finished_at CHECK (
+            (
+                status IN ('pending', 'running')
+                AND finished_at IS NULL
+            )
+            OR
+            (
+                status NOT IN ('pending', 'running')
+                AND finished_at IS NOT NULL
+            )
+            ),
+    FOREIGN KEY(session_id) REFERENCES sessions (id)
+);
+
+CREATE UNIQUE INDEX uq_turns_one_active_per_session ON turns (session_id) WHERE status IN ('pending', 'running');
+```
+
+### 06.1-C · 真实并发预验收
+
+在 apps/api 通过 `uv run --locked --offline --env-file ../../infra/.env python -` 运行一次性检查。先只读核对双库并在内存用 Alembic produce_migrations 预览差异。预期升级按 sessions、turns、部分唯一索引的顺序新增对象，回退顺序相反。没有生成版本文件。
+
+在 PostgreSQL 17.12 的 agent_studio_migrations 库创建独立的随机 schema，按 ORM 编译结果建表。两个 asyncpg 连接分别为 26914、26915。A 插入默认 pending 但暂不提交，B 向同一会话插入 running，使用不同的请求 ID 和轮次号。pg_blocking_pids 确认 B 等待 A。A 提交后 B 收到 23505，约束名为 uq_turns_one_active_per_session，仅 A 的记录落库。反向组合也被拒绝。换会话可复用请求 ID，旧轮完成后原会话允许新开一轮。
+
+两个联合唯一约束分别触发 23505，四个 CHECK 分别触发 23514，两个外键分别触发 23503。临时 schema 已清理，隔离库 public.agents 仍为 6 条，开发库只读。两库均在 fedf19c9412e。这里验证了模型的 DDL，仍需核对正式迁移生成的对象。
+
+### 06.1-C · 正式迁移与并发验收通过
+
+[env.py](../../apps/api/migrations/env.py) 已导入 ConversationSession 和 Turn。[迁移 3913c9c288ed](../../apps/api/migrations/versions/3913c9c288ed_create_sessions_and_turns.py) 继承 fedf19c9412e，按 sessions、turns、部分唯一索引的顺序创建对象。降级函数按依赖逆序删除。本次只审查了降级代码，没有回退数据库。
+
+接手时隔离库已升级，开发库仍在上一版本。复用已有迁移，在 apps/api 执行以下命令，两个 check 均未发现新操作。
+
+```powershell
+uv run --locked --offline alembic heads
+uv run --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio_migrations check
+uv run --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio upgrade 3913c9c288ed
+uv run --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio check
+```
+
+在升级开发库前，用 `uv run --locked --offline --env-file ../../infra/.env python -` 执行一次性并发实验。隔离库两个连接 35002 和 35003 访问正式迁移建出的 public.turns。A 在事务中插入 pending，B 在同一会话插入 running。轮次号和请求 ID 都不同，两次都通过 pg_blocking_pids 确认 B 在等 A。
+
+| A 的决定 | B 的结果 | 含义 |
+| --- | --- | --- |
+| 回滚 | 插入成功，返回 running，随后回滚 B | A 的记录消失，唯一性重新检查通过 |
+| 提交 | 23505，命中 uq_turns_one_active_per_session | 只有一条活跃记录保留。清理时仅删除本次创建的记录 |
+
+### 应用权限与真实事务
+
+以下是本地开发库的实际授权，独立于 Alembic 迁移。部署新环境时需在建表后对相应应用角色配置权限。
+
+```sql
+GRANT SELECT ON public.sessions, public.turns TO studio_app;
+GRANT INSERT (agent_id, agent_revision) ON public.sessions TO studio_app;
+GRANT INSERT (session_id, turn_no, request_id, question, answer, status, error_code, finished_at) ON public.turns TO studio_app;
+GRANT UPDATE (status, answer, error_code, finished_at) ON public.turns TO studio_app;
+GRANT UPDATE (agent_revision) ON public.sessions TO studio_app;
+```
+
+仅有 SELECT 和列级 INSERT 时，实际执行 SELECT FOR UPDATE 返回 42501。为让 06.2 能锁定会话行，额外授予 sessions.agent_revision 一列的 UPDATE 权限。此授权也允许直接修改这一列，服务层应保持既有会话修订号不变。未来若增加专用于会话更新的字段，可将权限移到该列。
+
+通过应用引擎以 studio_app 实测新建会话、锁定会话行、创建 Turn 和 pending → running → completed。尝试删除两表记录、改写 question 和 agent_id 都返回 42501。开发库验收事务已回滚，查询确认测试主键均不存在。
+
+两库均为 3913c9c288ed。比对两表共 14 个字段、10 个约束和 5 个索引，定义一致。开发库和隔离库各保留原有 5 条和 6 条 Agent，会话和轮次均为 0。未请求模型。
+
+### 面试复盘
+
+**唯一索引已经可以防并发，为什么还要锁会话行？** 部分唯一索引限制同时存在的活跃记录。会话行锁让同一会话的请求有序执行幂等判断、活跃轮次检查和编号分配。06.2 会把这些操作放在一次短事务中，提交后释放锁，再等待模型。不同会话互不需要争抢同一行。
