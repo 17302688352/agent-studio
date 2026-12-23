@@ -10,22 +10,29 @@ from agent_studio.agents.service import (
     AgentRevisionConflictError,
     get_agent,
 )
-
 from agent_studio.runtime.models import (
     ConversationSession,
     Turn,
 )
-
 from agent_studio.runtime.schemas import (
     SessionCreate,
-    SessionRead,
     SessionPage,
-    TurnRead,
+    SessionRead,
+    TurnCreate,
     TurnPage,
+    TurnRead,
 )
 
 
 class SessionNotFoundError(Exception):
+    pass
+
+
+class TurnRequestConflictError(Exception):
+    pass
+
+
+class ActiveTurnExistsError(Exception):
     pass
 
 
@@ -164,3 +171,94 @@ async def list_turns(
         page=page,
         page_size=page_size,
     )
+
+
+async def create_turn(
+    session: AsyncSession,
+    agent_id: UUID,
+    session_id: UUID,
+    data: TurnCreate,
+) -> tuple[TurnRead, bool]:
+    async with session.begin():
+        agent_stmt = (
+            select(Agent)
+            .where(
+                Agent.id == agent_id,
+                Agent.archived_at.is_(None),
+            )
+            .with_for_update(read=True)
+        )
+        agent = await session.scalar(agent_stmt)
+
+        if agent is None:
+            raise AgentNotFoundError("Agent 不存在或已归档")
+
+        conversation_stmt = (
+            select(ConversationSession)
+            .where(
+                ConversationSession.id == session_id,
+                ConversationSession.agent_id == agent_id,
+            )
+            .with_for_update()
+        )
+        conversation = await session.scalar(conversation_stmt)
+        if conversation is None:
+            raise SessionNotFoundError("会话不存在")
+
+        existing_stmt = (
+            select(Turn)
+            .where(
+                Turn.session_id == session_id,
+                Turn.request_id == data.request_id,
+            )
+        )
+        existing_turn = await session.scalar(existing_stmt)
+        if existing_turn is not None:
+            # 1. 比较已有轮次的问题与本次请求
+            if existing_turn.question != data.question:
+                # 2. 请求 ID 相同但问题不同，视为幂等冲突
+                raise TurnRequestConflictError("请求 ID 已用于不同的问题")
+
+            # 重试直接返回原轮次，即使它还在执行。
+            return TurnRead.model_validate(existing_turn), False
+
+        if conversation.agent_revision != agent.revision:
+            raise AgentRevisionConflictError("智能体配置已更新，请创建新会话")
+
+        if agent.draft_config is None:
+            raise AgentDraftNotConfiguredError("Agent 尚未保存草稿")
+
+        active_stmt = (
+            select(Turn.id)
+            .where(
+                Turn.session_id == session_id,
+                Turn.status.in_(["pending", "running"]),
+            )
+            .limit(1)
+        )
+
+        active_turn_id = await session.scalar(active_stmt)
+        if active_turn_id is not None:
+            raise ActiveTurnExistsError("当前会话已有正在执行的轮次")
+
+        max_turn_stmt = (
+            select(func.max(Turn.turn_no))
+            .where(Turn.session_id == session_id)
+        )
+
+        max_turn_no = await session.scalar(max_turn_stmt)
+
+        next_turn_no = (max_turn_no or 0) + 1
+
+        # 创建 Turn ORM 对象
+        turn = Turn(
+            session_id=conversation.id,
+            turn_no=next_turn_no,
+            request_id=data.request_id,
+            question=data.question,
+        )
+        session.add(turn)
+        await session.flush()
+        result = TurnRead.model_validate(turn)
+
+    return result, True

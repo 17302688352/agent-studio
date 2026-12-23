@@ -6,6 +6,7 @@ from fastapi import (
     Depends,
     HTTPException,
     Query,
+    Response,
     status,
 )
 
@@ -20,13 +21,18 @@ from agent_studio.database import get_session
 from agent_studio.runtime.schemas import (
     RuntimeErrorResponse,
     SessionCreate,
-    SessionRead,
     SessionPage,
+    SessionRead,
+    TurnCreate,
     TurnPage,
+    TurnRead,
 )
 from agent_studio.runtime.service import (
+    ActiveTurnExistsError,
     SessionNotFoundError,
+    TurnRequestConflictError,
     create_session,
+    create_turn,
     list_sessions,
     list_turns,
 )
@@ -143,4 +149,75 @@ async def list_turns_endpoint(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="会话不存在",
+        ) from exc
+
+
+@router.post(
+    "/{session_id}/turns",
+    response_model=TurnRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="创建会话轮次",
+    responses={
+        200: {
+            "model": TurnRead,
+            "description": "幂等请求，返回已有轮次",
+        },
+        404: {
+            "model": RuntimeErrorResponse,
+            "description": "智能体或会话不存在",
+        },
+        409: {
+            "model": RuntimeErrorResponse,
+            "description": "请求冲突、配置变更或已有活跃轮次",
+        },
+    },
+)
+async def create_turn_endpoint(
+    agent_id: UUID,
+    session_id: UUID,
+    body: TurnCreate,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+) -> TurnRead:
+    try:
+        turn, created = await create_turn(
+            session=session,
+            agent_id=agent_id,
+            session_id=session_id,
+            data=body,
+        )
+
+        if not created:
+            response.status_code = status.HTTP_200_OK
+
+        return turn
+    except AgentNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="智能体不存在或已归档",
+        ) from exc
+    except SessionNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="会话不存在",
+        ) from exc
+    except AgentRevisionConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="智能体配置已更新，请创建新会话",
+        ) from exc
+    except AgentDraftNotConfiguredError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="请先保存智能体草稿",
+        ) from exc
+    except TurnRequestConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="请求标识已被用于其他问题",
+        ) from exc
+    except ActiveTurnExistsError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="当前会话已有任务正在执行",
         ) from exc

@@ -183,7 +183,7 @@ GRANT UPDATE (agent_revision) ON public.sessions TO studio_app;
 
 在 apps/api 以 `uv run --locked --offline --env-file ../../infra/.env python -` 运行一次性检查。使用真实 PostgreSQL 准备临时数据，经 httpx2 访问 127.0.0.1:8200 上的三个接口，共 42 次业务请求。201 有 4 次，200 有 11 次，404 有 9 次，409 有 4 次，422 有 14 次。覆盖旧版本保留、未保存草稿、非法参数、空会话、分页、归档、跨 Agent 隔离和七种轮次状态。乱序写入后分三页读回 1 至 6。仅清理本次临时数据，开发库前后均为 5 个 Agent、0 个 Session、0 个 Turn，未调用方舟。
 
-## 06.2-B · 创建 Turn（待手写）
+## 06.2-B · 创建 Turn（已验收）
 
 新增 POST /api/agents/{agent_id}/sessions/{session_id}/turns，接收客户端生成的 request_id 与去除首尾空白的 question。当前仅创建 pending 记录。后续仅在新建且提交成功后发起执行。
 
@@ -192,4 +192,25 @@ GRANT UPDATE (agent_revision) ON public.sessions TO studio_app;
 3. 仅对新请求校验会话修订号与当前草稿。拒绝已变化的配置和已有 pending、running 的会话。按所有状态计算本会话 max(turn_no) + 1，空会话从 1 开始。
 4. 写入、flush、转换 TurnRead、提交后返回 201。行锁只能约束遵守加锁顺序的路径，联合唯一约束与部分唯一索引继续兜底。
 
-后续验收包括相同请求并发重放、不同问题复用 ID、同会话不同请求竞争、跨会话复用 ID 及旧修订重试。06.2-C 做状态迁移及竞争验收，06.3 按完整成功轮次组织上下文，06.4 分离 HTTP 建轮与 SSE 订阅，06.5 接入 Studio 多轮调试。
+### 实测记录
+
+在 apps/api 以 `uv run --locked --offline --env-file ../../infra/.env python -` 通过 httpx2、asyncpg 执行一次性验收。开发库通过本机 8200 的应用账号验证 201 新建、去首尾空白后重放 200、同 ID 改问题 409、会话繁忙 409、跨 Agent 404 和空白问题 422。前四个响应后，独立连接对 Agent 和 Session 执行 FOR UPDATE NOWAIT 均成功。
+
+并发实验使用临时 Uvicorn 实例和真实 PostgreSQL 隔离库，隔离库使用管理角色，不更改开发服务配置。先锁住目标会话，观察 pg_stat_activity 与 pg_blocking_pids，确认每组 8 个请求都在等待行锁再放行。相同 Agent 的另一会话用同一请求 ID 能独立创建。建轮过程中 Agent 的共享锁也通过竞争探针确认。
+
+| 8 路竞争场景 | 接口结果 | 数据库 |
+| --- | --- | --- |
+| 同会话、相同 ID、相同问题 | 1 次 201，7 次 200，返回同一 Turn | 1 条 |
+| 同会话、不同 ID | 1 次 201，7 次 409 | 1 条 |
+
+用 SQL 准备 running、completed、failed 数据，验证活跃时阻止新任务，结束后按 2、3 继续编号。旧会话在配置更新后重放已成功的请求返回原 ID 与最新状态，新请求返回 409。此处只验证建轮，未运行模型，也未验证状态迁移函数。实验结束后临时实例连接池借出数为 0。开发库与隔离库的 Agent、Session、Turn 数量分别恢复为 5/0/0 和 6/0/0。
+
+根目录 `pnpm api:generate`、`pnpm api:check`、`pnpm typecheck` 与 `git diff --check` 通过。在线契约与导出一致，POST turns 已声明 200、201、404、409、422。
+
+## 06.2-C · 状态迁移与并发一致性（待手写）
+
+在 runtime/service.py 实现两个内部函数，不开放任意修改状态的 HTTP 接口。每次迁移在独立短事务中执行 UPDATE ... WHERE id = ... AND status ... RETURNING，返回 TurnRead 或 None。没有返回行表示当前调用未改变记录，调用方不得继续执行模型或重复发布完成事件。并发任务各使用独立的 AsyncSession。
+
+- start_turn 仅允许 pending 到 running。
+- finish_turn 仅允许从 running 进入 completed、failed、cancelled、timed_out 或 interrupted。取消也可从 pending 发起。终态、finished_at、answer 和 error_code 一次写入。成功保留非空正文，其他终态不写成功回答。终态不能再次迁移。
+- 待验证并发抢占、完成与取消竞争、迟到写入、锁释放和终态后下一轮创建。06.3 组装成功历史，06.4 再接执行与 SSE 订阅并处理终态事件的一致提交。

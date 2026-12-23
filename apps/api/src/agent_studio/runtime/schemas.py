@@ -58,3 +58,16 @@ class TurnPage(BaseModel):
 
 class RuntimeErrorResponse(BaseModel):
     detail: str
+
+
+class TurnCreate(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+    )
+
+    request_id: UUID
+    question: str = Field(
+        min_length=1,
+        max_length=2000,
+    )

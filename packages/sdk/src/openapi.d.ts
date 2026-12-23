@@ -137,7 +137,8 @@ export interface paths {
         /** 获取会话轮次历史 */
         get: operations["list_turns_endpoint_api_agents__agent_id__sessions__session_id__turns_get"];
         put?: never;
-        post?: never;
+        /** 创建会话轮次 */
+        post: operations["create_turn_endpoint_api_agents__agent_id__sessions__session_id__turns_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -394,6 +395,16 @@ export interface components {
             prompt_tokens: number;
             /** Total Tokens */
             total_tokens: number;
+        };
+        /** TurnCreate */
+        TurnCreate: {
+            /** Question */
+            question: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
         };
         /** TurnPage */
         TurnPage: {
@@ -975,6 +986,69 @@ export interface operations {
             };
             /** @description 会话不存在 */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimeErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_turn_endpoint_api_agents__agent_id__sessions__session_id__turns_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TurnCreate"];
+            };
+        };
+        responses: {
+            /** @description 幂等请求，返回已有轮次 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurnRead"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurnRead"];
+                };
+            };
+            /** @description 智能体或会话不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimeErrorResponse"];
+                };
+            };
+            /** @description 请求冲突、配置变更或已有活跃轮次 */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
