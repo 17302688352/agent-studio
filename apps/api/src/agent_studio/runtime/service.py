@@ -342,7 +342,7 @@ async def finish_turn(
 
     allowed_statuses = (
         ("pending", "running")
-        if status == "cancelled"
+        if status in ("cancelled", "interrupted")
         else ("running",)
     )
 

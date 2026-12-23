@@ -16,6 +16,7 @@ from agent_studio.database import build_app_engine, build_session_factory
 from agent_studio.exceptions import ModelError
 from agent_studio.models.router import router as models_router
 from agent_studio.runtime.router import router as runtime_router
+from agent_studio.runtime.tasks import TurnTaskManager
 
 
 @asynccontextmanager
@@ -24,10 +25,17 @@ async def lifespan(app: FastAPI):
 
     app.state.session_factory = build_session_factory(engine)
 
+    app.state.turn_task_manager = TurnTaskManager(
+        app.state.session_factory
+    )
+
     try:
         yield
     finally:
-        await engine.dispose()
+        try:
+            await app.state.turn_task_manager.shutdown()
+        finally:
+            await engine.dispose()
 
 
 app = FastAPI(

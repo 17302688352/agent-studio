@@ -6,6 +6,7 @@ from fastapi import (
     Depends,
     HTTPException,
     Query,
+    Request,
     Response,
     status,
 )
@@ -176,6 +177,7 @@ async def create_turn_endpoint(
     agent_id: UUID,
     session_id: UUID,
     body: TurnCreate,
+    request: Request,
     response: Response,
     session: AsyncSession = Depends(get_session),
 ) -> TurnRead:
@@ -189,6 +191,11 @@ async def create_turn_endpoint(
 
         if not created:
             response.status_code = status.HTTP_200_OK
+        else:
+            request.app.state.turn_task_manager.submit(
+                agent_id=agent_id,
+                turn_id=turn.id,
+            )
 
         return turn
     except AgentNotFoundError as exc:

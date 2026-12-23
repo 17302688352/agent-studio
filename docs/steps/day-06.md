@@ -212,7 +212,7 @@ GRANT UPDATE (agent_revision) ON public.sessions TO studio_app;
 在 runtime/service.py 实现两个内部函数，不开放任意修改状态的 HTTP 接口。每次迁移在独立短事务中执行 UPDATE ... WHERE id = ... AND status ... RETURNING，返回 TurnRead 或 None。没有返回行表示当前调用未改变记录，调用方不得继续执行模型或重复发布完成事件。并发任务各使用独立的 AsyncSession。
 
 - start_turn 仅允许 pending 到 running。
-- finish_turn 仅允许从 running 进入 completed、failed、cancelled、timed_out 或 interrupted。取消也可从 pending 发起。终态、finished_at、answer 和 error_code 一次写入。成功保留非空正文，其他终态不写成功回答。终态不能再次迁移。
+- finish_turn 允许从 running 进入 completed、failed、cancelled、timed_out 或 interrupted。取消也可从 pending 发起，06.4-B 为服务关闭补充了 pending 到 interrupted。终态、finished_at、answer 和 error_code 一次写入。成功保留非空正文，其他终态不写成功回答。终态不能再次迁移。
 
 ### PostgreSQL 17.12 并发实测
 
@@ -293,8 +293,25 @@ GRANT INSERT (turn_id, sequence, event_type, payload) ON public.turn_events TO s
 
 **面试追问**　为什么有唯一索引还需要行锁和事务？索引只保证每轮至多一条终态。所有写入者先锁同一条 Turn 才能安全计算下一个序号。状态条件阻止迟到的增量，统一事务保证终态事件写入失败时状态也回滚。
 
-### 06.4-B · 后台执行（待手写）
+### 06.4-B · 后台执行（已验收）
 
 在单个 API 进程内按 turn_id 持有 asyncio.Task。仅当 create_turn 返回 created=True 才调度，执行器仍以 start_turn 的返回值确认执行权。传 session_factory 和 ID，按会话锁定的 revision 读取草稿快照。短事务读历史、写事件，等待模型期间不借用连接。按上游顺序逐个处理 delta，只有收到完成信号才提交完整回答。正常退出前先回收任务再释放引擎。显式取消由 06.4-C 先提交取消终态，再停止对应任务。
 
-本次未调用方舟，也未改变 HTTP 契约。接入调度后，新建轮次会实际触发模型请求，验收前需区分本地定向验证和付费调用。
+在 apps/api 使用 `uv run --locked --offline --env-file ../../infra/.env python -` 加载临时脚本。以独立 Uvicorn 实例运行真实 FastAPI 应用，临时进程连接 agent_studio_migrations，创建独立 Agent 和会话。接入调度后，POST 新轮会实际触发模型请求。以下方舟额度仅授权一次，已用完。
+
+| 场景 | 实测结果 |
+| --- | --- |
+| 真实方舟 | 同一 request_id 并发 6 路，一次 201、五次 200，均为同一个 Turn。仅一次 submit，传输层只放行一次请求，方舟 HTTP 200。改问题复用 ID 返回 409，完成后原请求重放返回 200 |
+| 结果核对 | 9 条 delta 合计 71 字符，与 turns.answer、历史接口和重放结果逐字一致。序号 10 是唯一 terminal，状态 completed |
+| 时间和资源 | 以发起并发请求为起点，约 62 ms 收到 201，2312 ms 在数据库首次观察到事件，2515 ms 观察到执行结束。等待上游响应的 45 次采样借出连接均为 0。任务引用归零，行锁 NOWAIT 通过，关闭后连接池归零。以上时间不代表浏览器首字时间 |
+| 本机故障注入 | 本地 HTTP 503 和延迟响应分别进入 failed / MODEL_UNAVAILABLE、timed_out / MODEL_TIMEOUT，各一条终态。未向方舟追加请求 |
+
+**关停故障**　复现了取消协程后任务字典已空、上游连接已关闭，数据库仍有 running 和 pending，活跃轮次唯一索引会阻止继续建轮。修复后 shutdown 保留任务 ID，取消并等待本进程任务，使用新会话对被取消的任务调用 finish_turn。两种活跃状态都能进入 interrupted，错误码 SERVER_SHUTDOWN。重新验收后各有一条 terminal，两会话都能创建第 2 轮。已有 completed 和 cancelled 未被覆盖。即使 shutdown 报错，lifespan 也会释放引擎。
+
+**面试追问**　为什么在任务管理器处理服务关停？协程第一次执行前就可能被取消，协程内部的异常处理覆盖不到。强杀、断电等未执行 lifespan 清理的情况仍需 D09 启动恢复。隔离库各次实验后 Agent、Session、Turn、TurnEvent 数量恢复至 6/0/0/0。本步 HTTP 契约无变化。
+
+### 06.4-C · SSE 订阅、事件补读与显式取消（待手写）
+
+以 `/api/agents/{agent_id}/sessions/{session_id}/turns/{turn_id}` 为前缀。GET events 和 POST cancel 共用归属校验，包含未归档的 Agent、Session 和 Turn。SSE 响应发出前处理 404。按 sequence 升序分批读取大于 after 的已提交事件，事件 id 使用 sequence，游标只随实际发出的事件前进。每批短事务先查状态再查增量，离开事务才 yield 或等待。读到 terminal 即结束，已读完终态的重连应及时结束。断开只结束订阅。
+
+显式取消先通过 finish_turn 写 cancelled 和 terminal，仅更新成功者调用管理器 cancel。没有更新时重读当前结果，保持已提交的终态。验收覆盖断线补读、跨会话访问、空批次、重复取消、完成竞争和资源释放。修改路由后再生成 OpenAPI 与 TypeScript 类型。
