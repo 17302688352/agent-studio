@@ -164,3 +164,32 @@ GRANT UPDATE (agent_revision) ON public.sessions TO studio_app;
 ### 面试复盘
 
 **唯一索引已经可以防并发，为什么还要锁会话行？** 部分唯一索引限制同时存在的活跃记录。会话行锁让同一会话的请求有序执行幂等判断、活跃轮次检查和编号分配。06.2 会把这些操作放在一次短事务中，提交后释放锁，再等待模型。不同会话互不需要争抢同一行。
+
+## 06.2-A · 创建会话、列表与历史查询（已验收）
+
+在 `apps/api/src/agent_studio/runtime` 手写 schemas.py、service.py 和 router.py，并在 main.py 注册。调试接口采用共同前缀 `/api/agents/{agent_id}/sessions`。两个 GET 沿用 D04 的 page、page_size 和 items、total 分页约定。
+
+| 方法和路径 | 行为 |
+| --- | --- |
+| POST 集合 | 仅接收 revision。在短事务内读取并以 FOR SHARE 锁定未归档的 Agent 行，检查版本和草稿，写入服务端读到的 agent_id 和 agent_revision。返回 201，初始会话没有 Turn |
+| GET 集合 | 校验 Agent 存在且未归档，列出它的会话。按 created_at、id 倒序，保留旧修订号的会话 |
+| GET /{session_id}/turns | 同时确认 Agent 未归档和会话归属，查不到返回 404。按 turn_no 升序返回该会话的所有状态。有效空会话返回 200 和空页 |
+
+建会话时不调用模型。不要在已开启的事务中调用内部再次 begin 的 prepare_debug_snapshot。共享锁允许同时创建多个会话，直到事务结束前阻止同一 Agent 行被更新。已有会话的历史读取不要求当前修订号相同。列表查询与计数查询使用同样的过滤条件。当前 Agent 范围过滤无法代替后续的调用者身份鉴权。
+
+启动前在 apps/api 用 `uv run --locked --offline python -` 通过 studio_app 检查开发库。sessions 和 turns 均为 0，依赖升级助手为 r2，已有草稿。实测 SQLAlchemy 的 `with_for_update(read=True)` 生成 FOR SHARE，成功读取后回滚，无写入。
+
+检查时补齐 TurnPage、会话列表 404 契约，将历史排序修正为 turn_no 升序。发现两个 Uvicorn 实例同时监听 8200，停止旧的空闲实例后，新实例的 /openapi.json 与本地导出完全相同。仓库根目录 `pnpm api:generate`、`pnpm api:check`、`pnpm typecheck` 通过。
+
+在 apps/api 以 `uv run --locked --offline --env-file ../../infra/.env python -` 运行一次性检查。使用真实 PostgreSQL 准备临时数据，经 httpx2 访问 127.0.0.1:8200 上的三个接口，共 42 次业务请求。201 有 4 次，200 有 11 次，404 有 9 次，409 有 4 次，422 有 14 次。覆盖旧版本保留、未保存草稿、非法参数、空会话、分页、归档、跨 Agent 隔离和七种轮次状态。乱序写入后分三页读回 1 至 6。仅清理本次临时数据，开发库前后均为 5 个 Agent、0 个 Session、0 个 Turn，未调用方舟。
+
+## 06.2-B · 创建 Turn（待手写）
+
+新增 POST /api/agents/{agent_id}/sessions/{session_id}/turns，接收客户端生成的 request_id 与去除首尾空白的 question。当前仅创建 pending 记录。后续仅在新建且提交成功后发起执行。
+
+1. 同一短事务内先以 FOR SHARE 读取未归档的 Agent，再用 FOR UPDATE 锁定属于它的会话。保持统一加锁顺序。
+2. 以 (session_id, request_id) 查询已存在的 Turn。相同问题返回原轮和 200，同一 ID 改了问题返回 409。先识别重试，避免第一次请求已经成功但响应丢失时被活跃状态误拦。
+3. 仅对新请求校验会话修订号与当前草稿。拒绝已变化的配置和已有 pending、running 的会话。按所有状态计算本会话 max(turn_no) + 1，空会话从 1 开始。
+4. 写入、flush、转换 TurnRead、提交后返回 201。行锁只能约束遵守加锁顺序的路径，联合唯一约束与部分唯一索引继续兜底。
+
+后续验收包括相同请求并发重放、不同问题复用 ID、同会话不同请求竞争、跨会话复用 ID 及旧修订重试。06.2-C 做状态迁移及竞争验收，06.3 按完整成功轮次组织上下文，06.4 分离 HTTP 建轮与 SSE 订阅，06.5 接入 Studio 多轮调试。

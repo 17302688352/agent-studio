@@ -15,6 +15,7 @@ from agent_studio.chat_http import (
 from agent_studio.database import build_app_engine, build_session_factory
 from agent_studio.exceptions import ModelError
 from agent_studio.models.router import router as models_router
+from agent_studio.runtime.router import router as runtime_router
 
 
 @asynccontextmanager
@@ -39,6 +40,7 @@ app = FastAPI(
 # 创建 FastAPI 实例之后注册路由
 app.include_router(agents_router)
 app.include_router(models_router)
+app.include_router(runtime_router)
 
 
 @app.exception_handler(ModelError)
