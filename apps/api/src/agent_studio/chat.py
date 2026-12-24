@@ -2,6 +2,7 @@ import anyio
 import asyncio
 import logging
 from collections.abc import AsyncGenerator, Sequence
+from contextlib import aclosing
 from json import JSONDecodeError
 from typing import Literal
 
@@ -27,6 +28,10 @@ from agent_studio.exceptions import (
     ModelTimeoutError,
     ModelUnavailableError,
     ModelUpstreamError,
+)
+from agent_studio.tools.calls import (
+    ToolCall,
+    ToolCallAssembler,
 )
 
 # 模型服务地址
@@ -68,9 +73,33 @@ class ReplyDone(BaseModel):
     usage: TokenUsage | None = None
 
 
+# 单次模型决策要求调用工具，尚未执行工具，也尚未结束整个 Turn。
+class ToolCallsReady(BaseModel):
+    type: Literal["tool_calls"] = "tool_calls"
+    model: str
+    calls: list[ToolCall]
+    usage: TokenUsage | None = None
+
+
 ReplyEvent = ReplyDelta | ReplyDone
+type DecisionEvent = ReplyEvent | ToolCallsReady
 
 
+# 普通对话按系统提示、历史问答和当前问题的顺序组装上下文。
+def build_messages(
+    question: str,
+    *,
+    system_prompt: str = DEFAULT_SYSTEM_PROMPT,
+    history: Sequence[dict[str, str]] = (),
+) -> list[dict[str, object]]:
+    return [
+        {"role": "system", "content": system_prompt},
+        *(dict(message) for message in history),
+        {"role": "user", "content": question},
+    ]
+
+
+# 非流式入口和流式入口共用相同的历史消息顺序。
 def build_payload(
     model_id: str,
     question: str,
@@ -81,17 +110,7 @@ def build_payload(
 ) -> dict[str, object]:
     payload: dict[str, object] = {
         "model": model_id,
-        "messages": [
-            {
-                "role": "system",
-                "content": system_prompt,
-            },
-            *history,
-            {
-                "role": "user",
-                "content": question,
-            },
-        ],
+        "messages": build_messages(question, system_prompt=system_prompt, history=history),
         "stream": False,
     }
     if max_tokens is not None:
@@ -169,6 +188,7 @@ async def generate_reply(question: str) -> ChatResponse:
         raise ModelInvalidResponseError("模型响应字段校验失败") from exc
 
 
+# 保留现有聊天入口，提前停止消费时一并关闭上游决策流。
 async def stream_reply(
     question: str,
     *,
@@ -177,6 +197,23 @@ async def stream_reply(
     max_tokens: int | None = None,
     history: Sequence[dict[str, str]] = (),
 ) -> AsyncGenerator[ReplyEvent, None]:
+    messages = build_messages(question, system_prompt=system_prompt, history=history)
+    events = stream_decision(messages, model_id=model_id, max_tokens=max_tokens)
+    async with aclosing(events):
+        async for event in events:
+            if isinstance(event, ToolCallsReady):
+                raise ModelInvalidResponseError("普通对话不支持工具调用")
+            yield event
+
+
+# 一次决策只请求一次模型，工具执行和结果回填由 Agent Loop 负责。
+async def stream_decision(
+    messages: Sequence[dict[str, object]],
+    *,
+    model_id: str | None = None,
+    max_tokens: int | None = None,
+    tools: Sequence[dict[str, object]] = (),
+) -> AsyncGenerator[DecisionEvent, None]:
     try:
         settings = ArkSettings()
     except ValidationError as exc:
@@ -186,18 +223,19 @@ async def stream_reply(
         settings.model_id if model_id is None else model_id
     )
 
-    payload = {
-        **build_payload(
-            model_id=resolved_model_id,
-            question=question,
-            system_prompt=system_prompt,
-            max_tokens=max_tokens,
-            history=history,
-        ),
+    payload: dict[str, object] = {
+        "model": resolved_model_id,
+        "messages": list(messages),
         "stream": True,
         "stream_options": {"include_usage": True},
     }
+    if max_tokens is not None:
+        payload["max_tokens"] = max_tokens
+    if tools:
+        payload["tools"] = list(tools)
 
+    # 每次请求从独立的缓冲区开始，下一次模型决策可以再次使用 index 0。
+    assembler = ToolCallAssembler()
     finish_reason: str | None = None
     usage = None
     has_content = False
@@ -234,7 +272,13 @@ async def stream_reply(
                     if choice.finish_reason is not None:
                         finish_reason = choice.finish_reason
 
-                    content = choice.delta.content if choice.delta is not None else None
+                    delta = choice.delta
+                    if delta is None:
+                        continue
+                    for part in delta.tool_calls or ():
+                        assembler.add(part)
+
+                    content = delta.content
                     if isinstance(content, str) and content:
                         if content.strip():
                             has_content = True
@@ -270,9 +314,7 @@ async def stream_reply(
         except APIError as exc:
             raise ModelUpstreamError("模型流式请求失败") from exc
 
-    if not has_content:
-        raise ModelInvalidResponseError("模型返回了空回答")
-
+    # 结束原因之后仍可能有单独的用量分片，读完整个流再决定返回哪种事件。
     if finish_reason is None:
         raise ModelInvalidResponseError("模型未返回结束原因")
 
@@ -284,6 +326,22 @@ async def stream_reply(
                 completion_tokens=usage.completion_tokens,
                 total_tokens=usage.total_tokens,
             )
+
+        # 工具请求可以没有正文，只有直接回答才要求非空文本。
+        if finish_reason == "tool_calls":
+            if not tools or not assembler.has_calls():
+                raise ModelInvalidResponseError("模型请求了未开放的工具或缺少调用分片")
+            yield ToolCallsReady(
+                model=model,
+                calls=assembler.build(),
+                usage=token_usage,
+            )
+            return
+
+        if assembler.has_calls():
+            raise ModelInvalidResponseError("工具调用分片与模型结束原因不一致")
+        if not has_content:
+            raise ModelInvalidResponseError("模型返回了空回答")
 
         yield ReplyDone(
             model=model,

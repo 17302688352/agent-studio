@@ -67,12 +67,36 @@ latest 随时间变化。用本表中的固定版本复核解析逻辑，工具�
 
 **面试追问**　模型看不到某个工具时，为什么执行前还要检查？模型可以生成列表外的名字。definitions 和 execute 共享本次允许的注册表，前者描述可选工具，后者决定能否实际执行。
 
-## 07.3 · 流式工具调用与分片组装（待手写）
+## 07.3 · 流式工具调用与分片组装（已验收）
 
-本机 openai 3.74.1 的 ChatCompletionChunk 已用手工构造的交错分片核对字段，未实测方舟的分片形状和 Schema 接受情况。单次请求保持单 choice，每次新决策建立独立缓冲区。按 delta.tool_calls 中的 index 分桶，按出现顺序拼接 arguments。后续分片的 id、name 可以为空，不能覆盖已有值。流结束后按 index 排序并保留 tool_call_id。缺失身份信息、重复 ID 或结束原因与工具分片不一致时拒绝执行。
+单次请求保持单 choice，每次新决策建立独立缓冲区。按 delta.tool_calls 中的 index 分桶，按出现顺序拼接 arguments。后续分片的 id、name 可以为空，不能覆盖已有值。流结束后按 index 排序并保留调用 ID。缺失身份信息、重复 ID 或结束原因与工具分片不一致时拒绝执行。
 
 在 tools/calls.py 实现组装器，在 chat.py 将一次模型决策与原有文本流接口分开。工具分支允许空正文，需继续读取无 choices 的用量分片。工具请求仅作为内部事件交给下一步的 Loop。完整参数仍交由注册表解析和校验。普通 SSE 保留原有 ReplyDelta 和 ReplyDone 契约。
 
-### 后续接入点
+### 真实请求拆解
 
-[chat.py](../../apps/api/src/agent_studio/chat.py) 目前只收文本且要求非空回答，纯工具调用需有独立的决策结果。[executor.py](../../apps/api/src/agent_studio/runtime/executor.py) 继续管理一个 Turn 的生命周期。模型一次结束、工具一次完成都不能单独触发 Turn 完成。中间工具消息仅用于本轮，历史仍按成功问答裁剪。
+在 apps/api 通过 `uv run --locked --offline python -` 运行临时验收，传入注册表的两个工具定义，模型 deepseek-v4-1-flash-economy-261017。传输层限制为一次方舟请求，无 SDK 自动重试。2026-12-24 06:56 UTC，方舟返回 HTTP 200，接受含 $defs 和 $ref 的定义。下面的序号从 1 开始，指 SDK 产出的 chunk。
+
+| 分片序号 | 观察到的数据 |
+| --- | --- |
+| 13 | index 0、调用 ID、get_npm_latest，参数为空串 |
+| 14～20 | 依次收到 `{"`、`package`、`": `、`"`、`vue`、`"`、`}`，均没有重复携带 ID 和工具名 |
+| 21 | finish_reason 为 tool_calls，包含本次用量。输入 603，输出 73，总计 676 |
+
+调用方只收到一个 ToolCallsReady。将 `{"package": "vue"}` 传给注册表，实际请求 npm 得到 vue 3.5.48。临时脚本在内存中把 assistant.tool_calls 的 id 和 tool.tool_call_id 配对，得到 system → user → assistant → tool。没有第二次请求，也没有模型生成的最终回答。尚未改动线上 Turn 执行器。
+
+### 边界与兼容性
+
+- 复现一个 index 收到两个不同 ID 时原缓冲区被覆盖的问题。修复后拒绝冲突 ID，忽略后续空 ID，空白身份与重复调用 ID 同样被拒绝。
+- 单独用临时的本地 HTTP 传输和真实 SDK 解析 14 组受控流，含交错的两个同名调用、逆序分片、工具名分段、纯工具、混合文本、尾部独立用量和缺失用量。9 组无效流被拒绝，所有流关闭。参数 JSON 未闭合时由注册表返回 TOOL_INVALID_ARGUMENTS，避免错误请求外部工具。真实请求未覆盖多工具和独立尾部用量，两者由本地流验证。
+- 在 apps/api 执行 `uv run --locked --offline pytest -q tests/test_stream_reply.py tests/test_chat_sse.py`，25 项通过。普通 SSE 入口保持原协议。
+
+## 07.4 · 让模型看到工具结果（待手写）
+
+沿用同一条 Turn，只在内存的 messages 列表扩展本次决策历史。先在 runtime/loop.py 手写 append_tool_results，将一个 ToolCallsReady 还原为 **一条** assistant 消息，再通过 registry.execute 顺序执行，逐个追加 tool 消息。参数保留原始字符串，结果用 json.dumps(..., ensure_ascii=False) 序列化一次，成功和可预期失败都按原 ID 回填。若本次决策有前置正文，保留在 assistant.content，不能与最终回答混淆。
+
+验收例子：两个同名调用查不同包，只增加一条 assistant 和两条 tool，顺序和 ID 匹配，失败结果也有对应 ID。可用本地构造的 ToolCallsReady 加真实工具验证，无需调用方舟。
+
+接着用受限循环调用 [stream_decision](../../apps/api/src/agent_studio/chat.py)，每次检查剩余决策次数。收到工具请求则回填并继续，收到 ReplyDone 才能完成回答，预算耗尽则明确结束。多次调用的用量按决策累加。接入 [executor.py](../../apps/api/src/agent_studio/runtime/executor.py) 时继续保持唯一终态和取消传播。07.5 再向 Studio 展示过程。
+
+**面试追问**　如何区分 index、id 与 name？index 在一次模型决策内区分交错片段，id 将每个工具结果关联到原调用，name 用来查注册表。同名工具可以在同一次决策中被调用多次。
