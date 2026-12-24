@@ -91,12 +91,50 @@ latest 随时间变化。用本表中的固定版本复核解析逻辑，工具�
 - 单独用临时的本地 HTTP 传输和真实 SDK 解析 14 组受控流，含交错的两个同名调用、逆序分片、工具名分段、纯工具、混合文本、尾部独立用量和缺失用量。9 组无效流被拒绝，所有流关闭。参数 JSON 未闭合时由注册表返回 TOOL_INVALID_ARGUMENTS，避免错误请求外部工具。真实请求未覆盖多工具和独立尾部用量，两者由本地流验证。
 - 在 apps/api 执行 `uv run --locked --offline pytest -q tests/test_stream_reply.py tests/test_chat_sse.py`，25 项通过。普通 SSE 入口保持原协议。
 
-## 07.4 · 让模型看到工具结果（待手写）
+## 07.4-A · 执行工具与回填消息（已验收）
 
-沿用同一条 Turn，只在内存的 messages 列表扩展本次决策历史。先在 runtime/loop.py 手写 append_tool_results，将一个 ToolCallsReady 还原为 **一条** assistant 消息，再通过 registry.execute 顺序执行，逐个追加 tool 消息。参数保留原始字符串，结果用 json.dumps(..., ensure_ascii=False) 序列化一次，成功和可预期失败都按原 ID 回填。若本次决策有前置正文，保留在 assistant.content，不能与最终回答混淆。
+沿用同一条 Turn，只在内存的 messages 列表扩展本次决策历史。[append_tool_results](../../apps/api/src/agent_studio/runtime/loop.py) 将一个 ToolCallsReady 还原为 **一条** assistant 消息，再通过 registry.execute 顺序执行，逐个追加 tool 消息。参数保留原始字符串，结果用 json.dumps(..., ensure_ascii=False) 序列化一次，成功和可预期失败都按原 ID 回填。若本次决策有前置正文，保留在 assistant.content，不能与最终回答混淆。
 
-验收例子：两个同名调用查不同包，只增加一条 assistant 和两条 tool，顺序和 ID 匹配，失败结果也有对应 ID。可用本地构造的 ToolCallsReady 加真实工具验证，无需调用方舟。
+在 apps/api 用 `uv run --locked --offline python -` 从标准输入执行临时验收。手工构造 ToolCallsReady，调用实际注册表并观察 HTTP 响应。没有调用方舟，模型自主选择多个工具和收到结果后的回答留待 07.4-B。
 
-接着用受限循环调用 [stream_decision](../../apps/api/src/agent_studio/chat.py)，每次检查剩余决策次数。收到工具请求则回填并继续，收到 ReplyDone 才能完成回答，预算耗尽则明确结束。多次调用的用量按决策累加。接入 [executor.py](../../apps/api/src/agent_studio/runtime/executor.py) 时继续保持唯一终态和取消传播。07.5 再向 Studio 展示过程。
+- 同一批 get_npm_latest 查询 Vue 3.5.48 和 Vite 8.4.6，均返回 200。消息数从 2 增至 5，call_z、call_a 按原顺序配对。原历史不变，带空格的参数字符串原样保留，结果解析一次得到对象。
+- 用这两个版本查 GitHub Release，消息从 5 增至 8。两次均为 403，GitHub 的 /rate_limit 显示匿名 core 额度剩余 0/60。按各自 ID 回填 TOOL_UPSTREAM_ERROR，本轮没有拿到发布说明。
+- 另一组先传未知工具、非法参数和有效查询，仅有效项发出 HTTP。下一批混合 GitHub 403 与 npm 200，失败后继续执行，消息数 2 → 6 → 9。空正文和前置中文均按原值保留。
 
 **面试追问**　如何区分 index、id 与 name？index 在一次模型决策内区分交错片段，id 将每个工具结果关联到原调用，name 用来查注册表。同名工具可以在同一次决策中被调用多次。
+
+## 07.4-B · 有界决策循环与 Runtime 接入（已验收）
+
+在 runtime/loop.py 实现 run_agent_loop。每个 Turn 创建一次 messages 和工具定义，每次调用 [stream_decision](../../apps/api/src/agent_studio/chat.py) 重置本次正文。用 aclosing 关闭决策流后再执行工具。每个决策末尾累计一次 usage，缺失任意一次用量时总量标记为未知。只有 ReplyDone 才交付最终正文和累计用量。
+
+本步建议上限为 5 次模型决策。同批两个工具只消耗一次决策。最后一次仍请求工具时直接报告 MAX_ITERATIONS_EXCEEDED，避免执行无法交回模型的工具。最后一次直接回答仍能成功。工具失败回填后允许模型说明证据缺口。
+
+[execute_turn](../../apps/api/src/agent_studio/runtime/executor.py) 继续负责执行权、事件持久化、取消和唯一终态。先只给明确选择的调试 Agent 开放两个只读工具。现有 delta 会直接进入最终回答，因此工具路径暂存每次决策的正文，确认是最终回答再交付，代价是首字延后。其余会话沿用实时流。07.5 再区分过程与回答事件，D08 统一执行预算。
+
+在 apps/api 用 `uv run --locked --offline --env-file ../../infra/.env python -u -` 实测。隔离库创建临时助手、会话和 Turn，通过 TurnTaskManager 调度真实执行器，结束时按 ID 清理。
+
+- 三次方舟请求均 200，输入消息数 2 → 4 → 6，工具请求与回填 ID 逐次匹配。npm 返回 Vue 3.5.48，GitHub 403，模型明确缺少变更证据。累计 676 + 845 + 1009 = 2530 Token（输入 2243，输出 287），与终态一致。35 个事件连续且只有一个终态，正文与落库结果一致。5 个 HTTP 响应、3 个 SDK 客户端及决策流均关闭，连接池借出 0。
+- 回放首个真实决策，执行器上限改为 1，得到唯一 failed 终态 MAX_ITERATIONS_EXCEEDED，未新增工具或模型请求。另一次真实决策使用 658 Token，在 npm 请求期间关停任务管理器，得到唯一 interrupted 终态，任务引用和连接释放。
+
+**面试追问**　工具失败时为什么还能完成 Turn？工具失败也是模型可以使用的观测结果。只要还有预算，模型就可以说明证据缺口并结束。达到决策上限且仍需工具时，执行器才以预算错误结束。
+
+## 07.5 · Studio 执行时间线（已验收）
+
+本地在 apps/api/.env.runtime 中设置 `STUDIO_TOOL_AGENT_ID=<调试助手的 UUID>`，也可通过进程环境变量指定。文件已被 Git 忽略。未指定或 ID 不匹配时仍走普通流。当前绑定为开发库的依赖升级助手。D08 再将执行限制移入配置。
+
+### 一次提问的交互
+
+1. Studio 创建 Turn，随后通过 SSE 订阅这条任务。执行器从数据库读草稿和历史，交给 [run_agent_loop](../../apps/api/src/agent_studio/runtime/loop.py)。
+2. 模型请求工具时，程序校验参数并查询外部服务。工具成功和失败都会生成一条带原调用 ID 的 tool 消息。模型在下一次决策中才看得到这条结果。
+3. 每个模型或工具在开始和结束时各生成一个 step。执行器通过短事务将它写入原有 turn_events 表，与 delta、terminal 共用递增序号和终态保护。记录耗时、单次 Token 和可展示摘要，不存完整参数或工具响应。耗时是本次步骤的实际经过时间，包含消费模型流的时间。
+4. 有步骤通道时，正文随 delta 实时显示。若该次决策随后请求工具或达到上限，前端与执行器同步清空本次临时正文，最终回答只含最后一次回答的内容。没有步骤通道的直接调用保留 07.4-B 的缓冲行为。
+5. [SDK](../../packages/sdk/src/runtime.ts) 解析事件。[useConversation](../../apps/studio/src/features/editor/useConversation.ts) 按 key 更新节点，断线用事件序号续读。[RunTimeline](../../apps/studio/src/features/editor/RunTimeline.vue) 默认运行时展开、结束时收起，手动操作优先。刷新后历史接口批量加载本页已结束 Turn 的步骤快照，运行中的 Turn 从序号 0 重放。
+
+### 实测和限制
+
+- Studio 依赖升级助手 r2，真实方舟 3 次，单次 734、843、1040 Token，共 2617（输入 2293、输出 324）。npm 查询 Vue 3.5.48 成功，GitHub 403，最终明确没有变更证据。开发库保留这条演示会话，10 个 step、45 个 delta、1 个 terminal。浏览器完成状态、展开节点、来源地址、错误详情、刷新恢复、390 px 和 1440 px 布局已检查。
+- 浏览器演示时 GitHub 错误为 TOOL_UPSTREAM_ERROR。后续补充 HTTP 403 且 x-ratelimit-remaining 为 0 的判断，直接调用真实工具确认返回 TOOL_RATE_LIMITED。旧事件保留原记录。当前没有在完整循环内取得成功的 GitHub 发布说明。
+- 隔离库额外验证真实上限为 1。方舟一次提出 Vue 和 Vite 两项工具请求，684 Token，程序没有执行它们，唯一终态为 failed。另一轮直接回答用 688 Token，允许完成。两次均无多余调用。结合 07.4-B 和浏览器验收，本次共 9 次方舟请求、7177 Token。隔离库清理后 Agent、Session、Turn、TurnEvent 数量为 6、0、0、0。
+- 临时受控决策验证前置正文隔离、工具参数错误、末次回答、两次上限耗尽、历史读取与 after=3 补读，未调用模型。根目录 `pnpm api:generate`、`pnpm api:check`、`pnpm --dir apps/studio run build` 和 `pnpm test:studio` 通过。16 项既有前端测试覆盖基础流解析，时间线通过浏览器与隔离库验证。
+
+**面试追问**　为何事件序号和步骤 key 要分开？序号决定断线后从哪里继续，同一步骤的开始和结束拥有不同序号。key 让界面将这两条记录显示为同一行。工具协议的调用 ID 则负责将结果返回给对应的模型请求。

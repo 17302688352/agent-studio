@@ -394,6 +394,41 @@ export interface components {
             type: "done";
             usage?: components["schemas"]["TokenUsage"] | null;
         };
+        /**
+         * RunStep
+         * @description 仅供调试展示的步骤快照，不记录提示词、原始参数和完整工具响应。
+         */
+        RunStep: {
+            /** Duration Ms */
+            duration_ms?: number | null;
+            /** Error Code */
+            error_code?: string | null;
+            /** Iteration */
+            iteration: number;
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "model" | "tool";
+            /** Name */
+            name: string;
+            /** Package */
+            package?: string | null;
+            /** Source */
+            source?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "tools" | "answer" | "limit" | "success" | "error";
+            /** Summary */
+            summary?: string | null;
+            usage?: components["schemas"]["TokenUsage"] | null;
+            /** Version */
+            version?: string | null;
+        };
         /** RuntimeErrorResponse */
         RuntimeErrorResponse: {
             /** Detail */
@@ -511,6 +546,8 @@ export interface components {
             session_id: string;
             /** Status */
             status: string;
+            /** Steps */
+            steps?: components["schemas"]["RunStep"][];
             /** Turn No */
             turn_no: number;
         };

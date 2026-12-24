@@ -14,7 +14,7 @@ from agent_studio.runtime.models import TurnEvent
 
 
 def encode_turn_event(event: TurnEvent) -> str:
-    if event.event_type not in {"delta", "terminal"}:
+    if event.event_type not in {"delta", "step", "terminal"}:
         return ""
 
     data = json.dumps(

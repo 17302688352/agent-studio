@@ -76,6 +76,12 @@ class ToolRegistry:
         except httpx2.TimeoutException:
             return tool_error("TOOL_TIMEOUT", "工具请求超时")
         except httpx2.HTTPStatusError as exc:
+            # 只有上游明确报告额度耗尽时，才把 403 归为限流。
+            if (
+                exc.response.status_code == 403
+                and exc.response.headers.get("x-ratelimit-remaining") == "0"
+            ):
+                return tool_error("TOOL_RATE_LIMITED", "外部接口查询额度已用尽，请稍后再试")
             if exc.response.status_code == 404:
                 return tool_error("TOOL_DATA_NOT_FOUND", "未找到对应的数据或发布版本")
             return tool_error("TOOL_UPSTREAM_ERROR", "外部服务请求失败")

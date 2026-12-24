@@ -4,6 +4,7 @@ import { Check, ChevronDown, Copy } from '@lucide/vue'
 import MarkdownIt from 'markdown-it'
 import type { Turn } from '@agent-studio/sdk/runtime'
 import AgentIcon from '../agents/AgentIcon.vue'
+import RunTimeline from './RunTimeline.vue'
 import { useCopy } from './useCopy'
 
 const props = defineProps<{
@@ -15,6 +16,7 @@ const props = defineProps<{
   elapsed: number
   firstText: number | null
   result: Turn['result']
+  steps?: Turn['steps']
   error: string
 }>()
 const { copy, feedback } = useCopy()
@@ -34,7 +36,8 @@ const usage = computed(() => props.result?.usage)
         {{ feedback }}<Check v-if="feedback === '已复制'" /><Copy v-else />
       </button>
     </header>
-    <p v-if="phase === 'streaming' && !answer" class="pending" role="status"><i />正在等待首段回答…</p>
+    <RunTimeline v-if="steps?.length" :steps="steps" :active="phase === 'streaming'" />
+    <p v-else-if="phase === 'streaming' && !answer" class="pending" role="status"><i />正在等待首段回答…</p>
     <div v-if="answer" class="reply" v-html="html"></div>
     <p v-if="error" class="problem-text" role="alert">{{ error }}</p>
     <p v-if="phase === 'stopped'" class="notice" role="status">已停止生成</p>

@@ -5,7 +5,9 @@ import { readFrames } from './sse'
 type Schema = components['schemas']
 export type Session = Schema['SessionSummary']
 export type Turn = Schema['TurnHistoryItem']
+export type RunStep = Schema['RunStep']
 export type TurnEvent =
+  | { id: number; type: 'step'; step: RunStep }
   | { id: number; type: 'delta'; content: string }
   | { id: number; type: 'terminal'; status: string; error_code: string | null; result: Turn['result'] }
 
@@ -43,10 +45,15 @@ function parseEvent(frame: string): TurnEvent | undefined {
   const fields = frame.split(/\r?\n/)
   const field = (name: string) => fields.find(line => line.startsWith(name + ':'))?.slice(name.length + 1).trim()
   const type = field('event')
-  if (type !== 'terminal' && type !== 'delta') return
+  if (type !== 'terminal' && type !== 'delta' && type !== 'step') return
   const id = Number(field('id'))
   if (!Number.isSafeInteger(id) || id < 1) throw new Error('事件序号无效')
   const payload = JSON.parse(fields.filter(s => s.startsWith('data:')).map(s => s.slice(5)).join('\n'))
+  if (type === 'step' && typeof payload?.key === 'string' && typeof payload.name === 'string'
+    && ['model', 'tool'].includes(payload.kind) && Number.isSafeInteger(payload.iteration)
+    && ['running', 'tools', 'answer', 'limit', 'success', 'error'].includes(payload.state)) {
+    return { type, id, step: payload }
+  }
   if (type === 'delta' && typeof payload?.content === 'string') return { type, id, content: payload.content }
   if (type === 'terminal' && ['completed', 'failed', 'cancelled', 'timed_out', 'interrupted'].includes(payload?.status)) {
     return { type, id, status: payload.status, error_code: payload.error_code ?? null, result: payload.result ?? null }

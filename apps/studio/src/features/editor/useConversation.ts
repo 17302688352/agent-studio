@@ -76,6 +76,18 @@ export function useConversation(agentId: string) {
         cursor = event.id
         reconnecting.value = false
         attempt = 0
+        // 同一节点的开始和结束共用 key，断线补读也沿用原有顺序。
+        if (event.type === 'step') {
+          const steps = turn.steps ??= []
+          const index = steps.findIndex(step => step.key === event.step.key)
+          if (index === -1) steps.push(event.step)
+          else steps[index] = event.step
+          if (event.step.state === 'tools' || event.step.state === 'limit') {
+            turn.answer = null
+            turn.firstText = undefined
+          }
+          continue
+        }
         if (event.type === 'delta') {
           if (!turn.answer && started) turn.firstText = Math.round(performance.now() - started)
           turn.answer = (turn.answer ?? '') + event.content
@@ -166,7 +178,7 @@ export function useConversation(agentId: string) {
         await open(selection.value)
         return
       }
-      turns.value.push({ ...turn, result: null })
+      turns.value.push({ ...turn, result: null, steps: [] })
       void listen()
     } catch (cause) {
       if (signal.aborted) return

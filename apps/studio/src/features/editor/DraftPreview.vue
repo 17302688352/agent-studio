@@ -53,7 +53,7 @@ function toBottom() {
   follow.value = true
 }
 
-watch([() => last.value?.answer, () => last.value?.status, code, loading], () => {
+watch([() => last.value?.answer, () => last.value?.status, () => last.value?.steps?.at(-1), code, loading], () => {
   if (follow.value && !code.value) toBottom()
 }, { flush: 'post' })
 
@@ -115,6 +115,7 @@ function problem(turn: Message) {
   if (turn.status !== 'failed') return ''
   if (turn.error_code === 'AGENT_REVISION_CONFLICT') return '草稿已更新，请同步配置后重试。'
   if (turn.error_code === 'MODEL_RATE_LIMITED') return '请求过于频繁，请稍后重试。'
+  if (turn.error_code === 'MAX_ITERATIONS_EXCEEDED') return '已到达模型决策次数上限。试试将问题拆小后再提问。'
   return '生成失败，请稍后重试。'
 }
 
@@ -159,7 +160,7 @@ function duration(turn: Message) {
             :id="agent.id" :name="agent.name" :revision="selection?.agent_revision"
             :phase="isActive(turn) ? 'streaming' : turn.status === 'cancelled' ? 'stopped' : turn.status"
             :answer="turn.answer || ''" :elapsed="duration(turn)" :first-text="turn.firstText ?? null"
-            :result="turn.result" :error="problem(turn)"
+            :result="turn.result" :steps="turn.steps" :error="problem(turn)"
           />
         </div>
       </div>

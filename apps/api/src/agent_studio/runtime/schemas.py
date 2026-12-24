@@ -1,10 +1,11 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_studio.agents.schemas import ExpectedRevision
-from agent_studio.chat import ReplyDone
+from agent_studio.chat import ReplyDone, TokenUsage
 
 
 class SessionCreate(BaseModel):
@@ -55,8 +56,26 @@ class TurnRead(BaseModel):
     finished_at: datetime | None
 
 
+class RunStep(BaseModel):
+    """仅供调试展示的步骤快照，不记录提示词、原始参数和完整工具响应。"""
+
+    key: str
+    kind: Literal["model", "tool"]
+    iteration: int
+    name: str
+    state: Literal["running", "tools", "answer", "limit", "success", "error"]
+    duration_ms: int | None = None
+    usage: TokenUsage | None = None
+    package: str | None = None
+    version: str | None = None
+    summary: str | None = None
+    source: str | None = None
+    error_code: str | None = None
+
+
 class TurnHistoryItem(TurnRead):
     result: ReplyDone | None
+    steps: list[RunStep] = Field(default_factory=list)
 
 
 class TurnPage(BaseModel):

@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -48,6 +48,19 @@ async def append_delta(
     turn_id: UUID,
     content: str,
 ) -> TurnEvent | None:
+    return await append_progress(
+        session, turn_id=turn_id, event_type="delta", payload={"content": content}
+    )
+
+
+# 步骤与正文共用同一把行锁和序号，取消或写入终态后停止追加。
+async def append_progress(
+    session: AsyncSession,
+    *,
+    turn_id: UUID,
+    event_type: Literal["delta", "step"],
+    payload: dict[str, Any],
+) -> TurnEvent | None:
     async with session.begin():
         # 1–3. 查询并锁定处于 running 状态的 Turn
         stmt = (
@@ -64,16 +77,12 @@ async def append_delta(
         if turn is None:
             return None
 
-        # 5. 写入 delta 事件
-        event = await append_event_locked(
+        return await append_event_locked(
             session,
             turn_id=turn_id,
-            event_type="delta",
-            payload={"content": content},
+            event_type=event_type,
+            payload=payload,
         )
-
-        # 6. 返回事件对象
-        return event
 
 
 async def read_event_batch(

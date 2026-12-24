@@ -18,6 +18,7 @@ from agent_studio.runtime.models import (
     TurnEvent,
 )
 from agent_studio.runtime.schemas import (
+    RunStep,
     SessionCreate,
     SessionPage,
     SessionRead,
@@ -200,9 +201,27 @@ async def list_turns(
         .limit(page_size)
     )
     result = await session.execute(turns_stmt)
+    rows = result.all()
+    # 运行中的 Turn 从序号 0 订阅。历史只批量读取当前页已结束的步骤。
+    steps: dict[UUID, dict[str, RunStep]] = {
+        turn.id: {} for turn, _ in rows if turn.finished_at is not None
+    }
+    if steps:
+        step_rows = await session.execute(
+            select(TurnEvent.turn_id, TurnEvent.payload)
+            .where(TurnEvent.turn_id.in_(steps.keys()), TurnEvent.event_type == "step")
+            .order_by(TurnEvent.turn_id, TurnEvent.sequence)
+        )
+        for turn_id, payload in step_rows:
+            step = RunStep.model_validate(payload)
+            steps[turn_id][step.key] = step
     items = [
-        TurnHistoryItem(**TurnRead.model_validate(item).model_dump(), result=metadata)
-        for item, metadata in result
+        TurnHistoryItem(
+            **TurnRead.model_validate(item).model_dump(),
+            result=metadata,
+            steps=list(steps.get(item.id, {}).values()),
+        )
+        for item, metadata in rows
     ]
 
     return TurnPage(

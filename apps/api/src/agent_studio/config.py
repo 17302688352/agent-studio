@@ -20,6 +20,18 @@ class ArkSettings(BaseSettings):
     timeout_seconds: float = Field(default=30.0, gt=0)
     embedding_model_id: str | None = None
 
+
+# D07 只给显式指定的调试 Agent 开放工具，不影响其他会话。
+class RuntimeSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="STUDIO_",
+        env_file=API_DIR / ".env.runtime",
+        env_file_encoding="utf-8",
+    )
+
+    tool_agent_id: str | None = None
+
+
 class DatabaseSettings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="DB_",
