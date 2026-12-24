@@ -50,11 +50,28 @@ latest 随时间变化。用本表中的固定版本复核解析逻辑，工具�
 
 **面试追问**　为什么不直接查 GitHub 最新发布？两次实测间 Vite 的 npm latest 从 8.4.5 更新到了 8.4.6。将第一次查到的版本传给第二个工具并校验标签，能让结论和证据指向同一版本。Release 存在也不保证它包含具体变更。
 
-## 07.2 · Tool Registry、Schema 校验与分发（待手写）
+## 07.2 · Tool Registry、Schema 校验与分发（已验收）
 
 在 `apps/api/src/agent_studio/tools/registry.py` 定义 ToolSpec 和 ToolRegistry，在 `tools/__init__.py` 提供 build_tool_registry() 组装两个本地工具。每个注册表只包含本次允许使用的工具。definitions() 从同一份参数模型生成模型可见的 JSON Schema，execute(name, arguments) 仅在注册表内查找，用 model_validate_json 校验完整参数字符串，成功后 await 对应 handler。
 
 重复注册是开发配置错误，立即抛 ValueError。运行时区分未知工具、参数错误、来源 404、上游失败和数据不匹配。返回可序列化的结构化结果，不把原始异常、凭据或堆栈传给模型。空 changes 表示没有可核对的条目。07.3 再解析流式分片，07.4 由循环处理调用 ID 和回填。
+
+### 07.2 验收与复盘
+
+在 apps/api 用 `uv run --locked --offline python -` 通过标准输入执行临时验收。直接调用 [build_tool_registry](../../apps/api/src/agent_studio/tools/__init__.py) 和 [注册表](../../apps/api/src/agent_studio/tools/registry.py)。没有请求方舟或改变 HTTP 契约。
+
+- 两个定义均可 JSON 序列化，parameters 等于对应的 model_json_schema()。命名类型别名 PackageName 的枚举位于 $defs，package 通过 $ref 引用。检查了必填字段、版本正则及额外字段限制。仅在另一张临时注册表中新增带数值上下限的工具，确认动态 Schema 和实际调用都生效。重复名称抛 ValueError，原绑定未改变。
+- 10 组错误 JSON 或非法参数和 1 个未开放工具都未发出 HTTP 请求。未知工具优先返回 TOOL_NOT_FOUND。
+- 2026-12-24 05:59 UTC，通过 execute 将 npm 的实际版本传给 GitHub 工具。Vue 3.5.48、Vite 8.4.6 共 5 个 GET 返回 200，精确标签匹配，各返回 5 条变更。Vue v0.0.99999 的真实 404 映射为 TOOL_DATA_NOT_FOUND。
+- 临时进程内注入读超时、连接失败、503 和包名不符，分别得到 TOOL_TIMEOUT、TOOL_UNAVAILABLE、TOOL_UPSTREAM_ERROR、TOOL_INVALID_RESPONSE。未泄漏原始错误内容。取消与未预期的 RuntimeError 均向外传播。
+
+**面试追问**　模型看不到某个工具时，为什么执行前还要检查？模型可以生成列表外的名字。definitions 和 execute 共享本次允许的注册表，前者描述可选工具，后者决定能否实际执行。
+
+## 07.3 · 流式工具调用与分片组装（待手写）
+
+本机 openai 3.74.1 的 ChatCompletionChunk 已用手工构造的交错分片核对字段，未实测方舟的分片形状和 Schema 接受情况。单次请求保持单 choice，每次新决策建立独立缓冲区。按 delta.tool_calls 中的 index 分桶，按出现顺序拼接 arguments。后续分片的 id、name 可以为空，不能覆盖已有值。流结束后按 index 排序并保留 tool_call_id。缺失身份信息、重复 ID 或结束原因与工具分片不一致时拒绝执行。
+
+在 tools/calls.py 实现组装器，在 chat.py 将一次模型决策与原有文本流接口分开。工具分支允许空正文，需继续读取无 choices 的用量分片。工具请求仅作为内部事件交给下一步的 Loop。完整参数仍交由注册表解析和校验。普通 SSE 保留原有 ReplyDelta 和 ReplyDone 契约。
 
 ### 后续接入点
 

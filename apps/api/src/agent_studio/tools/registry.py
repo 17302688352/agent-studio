@@ -1,0 +1,90 @@
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+import httpx2
+from pydantic import BaseModel, ValidationError
+
+
+# 只回填可公开的错误码和提示，避免把上游异常细节交给模型。
+def tool_error(code: str, message: str) -> dict[str, object]:
+    return {
+        "ok": False,
+        "error": {"code": code, "message": message},
+    }
+
+
+@dataclass(frozen=True)
+class ToolSpec[TArgs: BaseModel]:
+    name: str
+    description: str
+    args_model: type[TArgs]
+    handler: Callable[
+        [TArgs],
+        Awaitable[Mapping[str, object]],
+    ]
+
+    # 从执行时使用的参数模型生成 Schema，保持描述与校验规则一致。
+    def definition(self) -> dict[str, object]:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": self.description,
+                "parameters": self.args_model.model_json_schema(),
+            },
+        }
+
+
+class ToolRegistry:
+    def __init__(self) -> None:
+        self._tools: dict[str, ToolSpec[Any]] = {}
+
+    # 拒绝同名注册，防止后加入的工具覆盖已有处理函数。
+    def register[TArgs: BaseModel](
+        self,
+        tool: ToolSpec[TArgs],
+    ) -> None:
+        if tool.name in self._tools:
+            raise ValueError(f"Tool {tool.name!r} is already registered")
+
+        self._tools[tool.name] = tool
+
+    # 只向模型公布当前注册表允许调用的工具。
+    def definitions(self) -> list[dict[str, object]]:
+        return [tool.definition() for tool in self._tools.values()]
+
+    # 收到完整参数后按名称分发，区分模型入参错误与工具执行错误。
+    async def execute(
+        self,
+        name: str,
+        arguments: str,
+    ) -> dict[str, object]:
+        tool = self._tools.get(name)
+        if tool is None:
+            return tool_error("TOOL_NOT_FOUND", "工具不存在或未开放")
+
+        try:
+            args = tool.args_model.model_validate_json(arguments)
+        except ValidationError:
+            return tool_error(
+                "TOOL_INVALID_ARGUMENTS", "工具参数不符合要求，请检查参数名称和格式"
+            )
+
+        try:
+            result = await tool.handler(args)
+        except httpx2.TimeoutException:
+            return tool_error("TOOL_TIMEOUT", "工具请求超时")
+        except httpx2.HTTPStatusError as exc:
+            if exc.response.status_code == 404:
+                return tool_error("TOOL_DATA_NOT_FOUND", "未找到对应的数据或发布版本")
+            return tool_error("TOOL_UPSTREAM_ERROR", "外部服务请求失败")
+        except httpx2.RequestError:
+            return tool_error("TOOL_UNAVAILABLE", "外部服务暂时不可用")
+        except ValueError:
+            return tool_error("TOOL_INVALID_RESPONSE", "外部数据与请求不匹配")
+
+        return {
+            "ok": True,
+            "data": dict(result),
+        }
