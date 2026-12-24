@@ -16,7 +16,8 @@ from agent_studio.config import RuntimeSettings
 from agent_studio.exceptions import ModelError, ModelTimeoutError
 from agent_studio.runtime.context import load_history
 from agent_studio.runtime.events import append_delta, append_progress
-from agent_studio.runtime.loop import IterationLimitError, run_agent_loop
+from agent_studio.runtime.harness import IterationLimitError
+from agent_studio.runtime.loop import run_agent_loop
 from agent_studio.runtime.models import ConversationSession
 from agent_studio.runtime.schemas import RunStep
 from agent_studio.runtime.service import finish_turn, start_turn

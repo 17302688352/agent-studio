@@ -13,6 +13,7 @@ from agent_studio.chat import (
     stream_decision,
 )
 from agent_studio.exceptions import ModelInvalidResponseError
+from agent_studio.runtime.harness import IterationLimitError
 from agent_studio.runtime.schemas import RunStep
 from agent_studio.tools.registry import ToolRegistry
 
@@ -91,12 +92,6 @@ async def append_tool_results(
                 "content": json.dumps(result, ensure_ascii=False),
             }
         )
-
-
-class IterationLimitError(Exception):
-    """Agent 已耗尽允许的模型决策次数。"""
-
-    code = "MAX_ITERATIONS_EXCEEDED"
 
 
 # 每次决策只计一次用量。任意一轮缺失时，整轮总量保持未知。
