@@ -1,3 +1,4 @@
+import asyncio
 import json
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import aclosing
@@ -13,9 +14,9 @@ from agent_studio.chat import (
     stream_decision,
 )
 from agent_studio.exceptions import ModelInvalidResponseError
-from agent_studio.runtime.harness import IterationLimitError
+from agent_studio.runtime.harness import IterationLimitError, RunBudget
 from agent_studio.runtime.schemas import RunStep
-from agent_studio.tools.registry import ToolRegistry
+from agent_studio.tools.registry import ToolRegistry, tool_error
 
 type StepSink = Callable[[RunStep], Awaitable[None]]
 
@@ -46,6 +47,7 @@ async def append_tool_results(
     *,
     decision: ToolCallsReady,
     registry: ToolRegistry,
+    budget: RunBudget,
     content: str | None = None,
     iteration: int = 1,
     on_step: StepSink | None = None,
@@ -82,7 +84,12 @@ async def append_tool_results(
         if on_step:
             await on_step(step)
         started = perf_counter()
-        result = await registry.execute(call.name, call.arguments)
+        result = await execute_tool_attempt(
+            registry,
+            name=call.name,
+            arguments=call.arguments,
+            budget=budget,
+        )
         if on_step:
             await on_step(tool_outcome(step, result, round((perf_counter() - started) * 1000)))
         messages.append(
@@ -118,7 +125,7 @@ async def run_agent_loop(
     system_prompt: str,
     max_tokens: int,
     history: Sequence[dict[str, str]] = (),
-    max_iterations: int = 5,
+    budget: RunBudget,
     on_step: StepSink | None = None,
 ) -> AsyncGenerator[ReplyEvent, None]:
 
@@ -139,8 +146,9 @@ async def run_agent_loop(
         total_tokens=0,
     )
 
-    # 4. 开始有界决策循环
-    for iteration in range(1, max_iterations + 1):
+    # 每次请求前从同一份根预算扣减一次，工具调用不单独计次。
+    while True:
+        iteration = budget.take_decision()
 
         # 5. 每次决策使用独立的正文缓冲区
         deltas: list[ReplyDelta] = []
@@ -181,7 +189,7 @@ async def run_agent_loop(
         if on_step:
             state = "answer"
             if isinstance(decision, ToolCallsReady):
-                state = "limit" if iteration >= max_iterations else "tools"
+                state = "limit" if not budget.has_decisions else "tools"
             await on_step(step.model_copy(update=dict(
                 state=state, name=decision.model, usage=decision.usage,
                 duration_ms=round((perf_counter() - started) * 1000),
@@ -195,18 +203,44 @@ async def run_agent_loop(
             yield decision.model_copy(update={"usage": total_usage})
             return
 
-        # 最后一次仍可直接回答，但不再执行无法交回模型的工具。
-        if iteration >= max_iterations:
+        # 最后一次可以直接回答，但不执行已无机会交回模型的工具。
+        if not budget.has_decisions:
             raise IterationLimitError()
 
-        # 12. 执行工具并回填消息
         await append_tool_results(
             messages,
             decision=decision,
             registry=registry,
+            budget=budget,
             content="".join(delta.content for delta in deltas) or None,
             iteration=iteration,
             on_step=on_step,
         )
 
-    raise IterationLimitError()
+
+# 仅把本次尝试自己的超时转为工具结果，整轮到期和主动取消继续向外传播。
+async def execute_tool_attempt(
+    registry: ToolRegistry,
+    *,
+    name: str,
+    arguments: str,
+    budget: RunBudget,
+) -> dict[str, object]:
+
+    deadline = budget.tool_deadline()
+
+    # 截止点重合时只保留执行器的定时器，避免错误归类。
+    if deadline >= budget.deadline:
+        return await registry.execute(name, arguments)
+
+    timeout = asyncio.timeout_at(deadline)
+
+    try:
+        async with timeout:
+            return await registry.execute(name, arguments)
+
+    except TimeoutError:
+        if not timeout.expired():
+            raise
+
+        return tool_error("TOOL_TIMEOUT", "工具执行超时")

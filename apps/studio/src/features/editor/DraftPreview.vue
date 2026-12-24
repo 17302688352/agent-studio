@@ -110,7 +110,11 @@ async function sync() {
 }
 
 function problem(turn: Message) {
-  if (turn.status === 'timed_out') return '模型请求超时，请重新提问。'
+  if (turn.status === 'timed_out') {
+    return turn.error_code === 'AGENT_TIMEOUT'
+      ? '本轮已达到总时限，执行已停止。请尝试将问题拆小。'
+      : '模型请求超时，请重新提问。'
+  }
   if (turn.status === 'interrupted') return '服务中断，本轮未完成。'
   if (turn.status !== 'failed') return ''
   if (turn.error_code === 'AGENT_REVISION_CONFLICT') return '草稿已更新，请同步配置后重试。'

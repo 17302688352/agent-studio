@@ -38,11 +38,28 @@
 - 总时限 60 秒，工具上限 10 秒。模拟已用 58 秒，连续计算剩余时间从约 2 秒降至 1.953 秒，工具截止点始终与整轮相同。真实等待超过 80 ms 的短预算后，剩余为 0，决策和工具申请都抛出 AGENT_TIMEOUT，计数不变。
 - 磁盘上的 loop.py 原有同名异常仍存在，已移除并将 executor.py 和 loop.py 都改为从 harness.py 导入。验证三个模块引用同一异常类。只看类名或错误码不能保证 Python 的 except 能匹配。
 
-## 08.2 · 总时限、工具时限与取消传播（待手写）
+## 08.2 · 总时限、工具时限与取消传播（已验收）
 
 1. [tasks.py](../../apps/api/src/agent_studio/runtime/tasks.py) 在 submit 去重后、创建后台任务前获取事件循环单调时间。08.2 先使用默认 ExecutionLimits，为每个新 Turn 创建一个 RunBudget 传给 execute_turn。08.4 通过快照获取配置时仍保留最初的起点。
 2. [executor.py](../../apps/api/src/agent_studio/runtime/executor.py) 领取执行权后，先检查预算是否已用尽，再用 asyncio.timeout_at 包住配置读取、历史、模型、工具及事件消费。排队与领取执行权的耗时计入预算，领取本身仍在超时作用域外。普通无工具分支也申请一次决策。保留 aclosing，离开超时范围后调用 finish_turn。仅运行中的 Turn 可写入 timed_out。
 3. [loop.py](../../apps/api/src/agent_studio/runtime/loop.py) 用共享 take_decision 取代局部 range 计数。最后一次直接回答允许完成，请求工具且无剩余决策则停止。每个工具尝试前调用 tool_deadline，仅当它早于根截止点时启用局部定时器。工具超时通过已有 tool_error 回填，外部 CancelledError 继续向上传播。
 4. 区分 AGENT_TIMEOUT、MODEL_TIMEOUT、TOOL_TIMEOUT 和用户取消。订阅断开只停止读取。工具尝试耗时含内部多次 HTTP 操作，HTTP 客户端的超时仍可更早触发。
 
-在本地用 asyncio.sleep 演示了两层 timeout_at 和 task.cancel 三条控制流，均先进入 finally 清理。仅局部超时后可继续。尚未在实际 Runtime 验证。下一次在隔离库检查停止后没有新增调用、任务和连接释放、终态唯一、工具回填与上下文裁剪。
+### 08.2 实测
+
+在 apps/api 使用 `uv run --locked --offline --env-file ../../infra/.env python -u -` 执行一次性验收。uv 离线只约束依赖解析。临时修改只对验收进程生效，开发服务的默认超时未变。
+
+- 真实方舟两次 HTTP 200。将工具时限临时设为 50 ms，npm 查询约 61 ms 后完成取消和清理。下一次模型请求收到原 ID 对应的 TOOL_TIMEOUT，模型说明没有查到版本，Turn 正常完成。655 + 729 = 1384 Token，19 个事件，2 个决策流、2 个 SDK 客户端和 3 个 HTTP 客户端均已关闭。
+- 隔离库配合本机受控 HTTP 和 SSE 服务，使用实际 SDK、执行器和任务管理器。本机直连排除代理对断开观测的影响。10 个场景分别为同批慢工具超时后快工具成功、工具中整轮到期、模型流中整轮到期、模型自身超时、工具与模型流中分别通过取消接口停止、末次预算耗尽、普通对话超时和成功、领取时已过期。检查事件连续、唯一终态、晚写无效、无额外请求、任务表与连接池清空。另测上下文轮数为 2，真实 SDK 请求体仅含系统提示、最近一轮成功问答与本次问题。
+- 6 轮 PostgreSQL 行锁竞争，cancelled 胜出 4 次，timed_out 胜出 2 次。每轮仅一条 terminal，终态后 delta 被拒绝。临时验收记录已清理。Studio 的整轮超时提示改为区分 AGENT_TIMEOUT，`pnpm --dir apps/studio run typecheck` 通过。
+- 回归修复：决策上限为 1 时，原先时间线虽已标记 limit，仍分发工具一次。恢复 ReplyDone 分支之后、分发之前的 has_decisions 检查，同一输入分发从 1 次降到 0 次。
+
+**面试追问**　为什么实际用时可能略大于配置值？到期时 asyncio 通知任务取消，协程在可取消的位置响应，释放资源和写入终态也需要时间。只把当前超时范围发起的取消转为超时错误，用户取消继续向外传播。
+
+## 08.3 · 工具并发、失败重试与指数退避（待手写）
+
+1. 在 RunBudget 上创建一个工具信号量。每次尝试先等待许可，再通过 execute_tool_attempt 计算本次时限。排队和退避都消耗整轮时间，退避不占工具许可。
+2. ToolSpec 增加默认关闭的只读标识，给两个只读查询显式开启。由注册表根据白名单错误码判断是否可重试。建议先覆盖 TOOL_TIMEOUT 和明确的临时故障（如 502、503、504），普通 4xx、额度耗尽、参数错误、未知工具和写操作不自动重试。
+3. 每个调用一次初始尝试，最多额外执行 tool_retries 次。第 n 次重试前等待 min(0.25 × 2 ** (n - 1), 2.0) 秒。剩余时间不足以完成等待时放弃此次重试，保留最后的错误。取消和整轮超时必须穿透等待与执行。
+4. 用 TaskGroup 管理同批调用，传入独立 index 与 call。预期的工具失败作为返回值，保留任务引用，退出任务组后按原顺序和 ID 写入消息。子任务不得并发使用同一个 AsyncSession，步骤写入使用独立短会话。子任务抛出的 AgentTimeoutError 可能被包装为异常组，在 TaskGroup 边界还原后交给执行器。
+5. 验收并发上限 1 和 2、逆序返回、允许重试与禁止重试、退避释放许可、取消与整轮截止。08.4 再接草稿与界面。

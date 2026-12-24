@@ -8,8 +8,8 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from agent_studio.runtime.executor import execute_turn
+from agent_studio.runtime.harness import ExecutionLimits, RunBudget
 from agent_studio.runtime.service import finish_turn
-
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +22,7 @@ class TurnTaskManager:
         self._session_factory = session_factory
         self._tasks: dict[UUID, asyncio.Task[None]] = {}
 
+    # 去重后在调度前创建根预算，让任务等待调度的时间也计入总时限。
     def submit(
         self,
         *,
@@ -32,12 +33,20 @@ class TurnTaskManager:
         if turn_id in self._tasks:
             return
 
+        limits = ExecutionLimits()
+
+        budget = RunBudget(
+            limits,
+            started_at=asyncio.get_running_loop().time(),
+        )
+
         # 2. 创建后台任务
         task = asyncio.create_task(
             execute_turn(
                 self._session_factory,
                 agent_id=agent_id,
                 turn_id=turn_id,
+                budget=budget,
             ),
             name=f"turn-{turn_id}",
         )
