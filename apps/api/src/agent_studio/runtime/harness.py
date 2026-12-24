@@ -33,6 +33,10 @@ class AgentTimeoutError(Exception):
     code = "AGENT_TIMEOUT"
 
 
+class TurnStoppedError(Exception):
+    """Turn 已经结束，停止后续执行。"""
+
+
 class RunBudget:
     """当前根 Turn 共享的执行预算。"""
 

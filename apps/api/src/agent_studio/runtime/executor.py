@@ -16,7 +16,12 @@ from agent_studio.config import RuntimeSettings
 from agent_studio.exceptions import ModelError, ModelInvalidResponseError, ModelTimeoutError
 from agent_studio.runtime.context import load_history
 from agent_studio.runtime.events import append_delta, append_progress
-from agent_studio.runtime.harness import AgentTimeoutError, IterationLimitError, RunBudget
+from agent_studio.runtime.harness import (
+    AgentTimeoutError,
+    IterationLimitError,
+    RunBudget,
+    TurnStoppedError,
+)
 from agent_studio.runtime.loop import run_agent_loop
 from agent_studio.runtime.models import ConversationSession
 from agent_studio.runtime.schemas import RunStep
@@ -77,14 +82,24 @@ async def execute_turn(
                     parts: list[str] = []
                     reply: ReplyDone | None = None
 
-                    # 前置正文可在流中短暂展示，确认是工具决策后从最终回答中移除。
+                    # 每次上报独立使用短会话，避免并发工具共享同一个事务。
                     async def record_step(step: RunStep) -> None:
-                        saved = await append_progress(
-                            session, turn_id=turn.id, event_type="step",
-                            payload=step.model_dump(mode="json", exclude_none=True),
-                        )
+                        async with session_factory() as step_session:
+                            saved = await append_progress(
+                                step_session,
+                                turn_id=turn.id,
+                                event_type="step",
+                                payload=step.model_dump(
+                                    mode="json",
+                                    exclude_none=True,
+                                ),
+                            )
+
+                        # Turn 已结束时通知整个任务组停止，避免再写一条终态。
                         if saved is None:
-                            raise asyncio.CancelledError()
+                            raise TurnStoppedError()
+
+                        # 工具决策前的临时正文不进入最终回答。
                         if step.state in ("tools", "limit"):
                             parts.clear()
 
@@ -150,6 +165,8 @@ async def execute_turn(
                 status="timed_out",
                 error_code=exc.code,
             )
+        except TurnStoppedError:
+            return
         except SessionNotFoundError:
             await finish_turn(
                 session,

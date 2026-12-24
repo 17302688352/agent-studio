@@ -14,8 +14,14 @@ from agent_studio.chat import (
     stream_decision,
 )
 from agent_studio.exceptions import ModelInvalidResponseError
-from agent_studio.runtime.harness import AgentTimeoutError, IterationLimitError, RunBudget
+from agent_studio.runtime.harness import (
+    AgentTimeoutError,
+    IterationLimitError,
+    RunBudget,
+    TurnStoppedError,
+)
 from agent_studio.runtime.schemas import RunStep
+from agent_studio.tools.calls import ToolCall
 from agent_studio.tools.registry import ToolRegistry, tool_error
 
 type StepSink = Callable[[RunStep], Awaitable[None]]
@@ -39,6 +45,41 @@ def tool_outcome(step: RunStep, result: dict[str, object], duration_ms: int) -> 
         summary=error.get("message") if isinstance(error, dict) else "工具执行失败",
         error_code=error.get("code") if isinstance(error, dict) else None,
     ))
+
+
+# 子任务只上报步骤和返回结果，消息列表由父任务统一写入。
+async def execute_single_tool(
+    *,
+    call: ToolCall,
+    index: int,
+    iteration: int,
+    registry: ToolRegistry,
+    budget: RunBudget,
+    on_step: StepSink | None = None,
+) -> dict[str, object]:
+
+    step = RunStep(
+        key=f"tool-{iteration}-{index}", kind="tool", iteration=iteration,
+        name=call.name, state="running",
+    )
+
+    if on_step:
+        await on_step(step)
+
+    # 对用户展示的耗时包括等待许可和重试退避。
+    started = perf_counter()
+
+    result = await execute_tool_with_retry(
+        registry,
+        name=call.name,
+        arguments=call.arguments,
+        budget=budget,
+    )
+
+    if on_step:
+        await on_step(tool_outcome(step, result, round((perf_counter() - started) * 1000)))
+
+    return result
 
 
 # 原地扩展当前 Turn 的消息列表，让下一次模型决策能按调用 ID 找到结果。
@@ -75,23 +116,31 @@ async def append_tool_results(
         }
     )
 
-    # 同名调用靠 ID 区分。成功和失败结果都只序列化一次。
-    for index, call in enumerate(decision.calls):
-        step = RunStep(
-            key=f"tool-{iteration}-{index}", kind="tool", iteration=iteration,
-            name=call.name, state="running",
-        )
-        if on_step:
-            await on_step(step)
-        started = perf_counter()
-        result = await execute_tool_with_retry(
-            registry,
-            name=call.name,
-            arguments=call.arguments,
-            budget=budget,
-        )
-        if on_step:
-            await on_step(tool_outcome(step, result, round((perf_counter() - started) * 1000)))
+    # 同一批工具并发执行，TaskGroup 完成后再按原调用顺序回填。
+    tasks: list[asyncio.Task[dict[str, object]]] = []
+    try:
+        async with asyncio.TaskGroup() as group:
+            for index, call in enumerate(decision.calls):
+                task = group.create_task(
+                    execute_single_tool(
+                        call=call,
+                        index=index,
+                        iteration=iteration,
+                        registry=registry,
+                        budget=budget,
+                        on_step=on_step,
+                    )
+                )
+                tasks.append(task)
+    # 任务组已取消并等待其余任务，向执行器还原整轮的停止原因。
+    except* AgentTimeoutError as exc:
+        raise AgentTimeoutError() from exc
+    except* TurnStoppedError as exc:
+        raise TurnStoppedError() from exc
+
+    # 任务引用按创建顺序保存，即使逆序完成也能匹配原始调用 ID。
+    for call, task in zip(decision.calls, tasks, strict=True):
+        result = task.result()
         messages.append(
             {
                 "role": "tool",
