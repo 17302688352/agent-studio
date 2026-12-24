@@ -14,7 +14,7 @@ from agent_studio.chat import (
     stream_decision,
 )
 from agent_studio.exceptions import ModelInvalidResponseError
-from agent_studio.runtime.harness import IterationLimitError, RunBudget
+from agent_studio.runtime.harness import AgentTimeoutError, IterationLimitError, RunBudget
 from agent_studio.runtime.schemas import RunStep
 from agent_studio.tools.registry import ToolRegistry, tool_error
 
@@ -84,7 +84,7 @@ async def append_tool_results(
         if on_step:
             await on_step(step)
         started = perf_counter()
-        result = await execute_tool_attempt(
+        result = await execute_tool_with_retry(
             registry,
             name=call.name,
             arguments=call.arguments,
@@ -244,3 +244,39 @@ async def execute_tool_attempt(
             raise
 
         return tool_error("TOOL_TIMEOUT", "工具执行超时")
+
+
+# 每次尝试重新申请许可和计算工具截止时间，退避期间让其他调用先执行。
+async def execute_tool_with_retry(
+    registry: ToolRegistry,
+    *,
+    name: str,
+    arguments: str,
+    budget: RunBudget,
+) -> dict[str, object]:
+
+    retries = budget.limits.tool_retries
+    attempt = 0
+    delay = 0.25
+    while True:
+        async with budget.tool_slots:
+            result = await execute_tool_attempt(
+                registry,
+                name=name,
+                arguments=arguments,
+                budget=budget,
+            )
+
+        remaining = budget.remaining_seconds()
+        if remaining <= 0:
+            raise AgentTimeoutError()
+        if attempt >= retries or not registry.can_retry(name, result):
+            return result
+
+        # 还有时间回填错误，但已等不到下一次尝试。
+        if remaining <= delay:
+            return result
+
+        await asyncio.sleep(delay)
+        attempt += 1
+        delay = min(delay * 2, 2.0)

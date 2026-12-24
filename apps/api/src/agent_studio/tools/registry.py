@@ -23,6 +23,8 @@ class ToolSpec[TArgs: BaseModel]:
         [TArgs],
         Awaitable[Mapping[str, object]],
     ]
+    # 只读属性由服务端声明，不交给模型填写。
+    read_only: bool = False
 
     # 从执行时使用的参数模型生成 Schema，保持描述与校验规则一致。
     def definition(self) -> dict[str, object]:
@@ -84,6 +86,11 @@ class ToolRegistry:
                 return tool_error("TOOL_RATE_LIMITED", "外部接口查询额度已用尽，请稍后再试")
             if exc.response.status_code == 404:
                 return tool_error("TOOL_DATA_NOT_FOUND", "未找到对应的数据或发布版本")
+            if exc.response.status_code in (502, 503, 504):
+                return tool_error(
+                    "TOOL_TEMPORARY_FAILURE",
+                    "外部服务暂时不可用",
+                )
             return tool_error("TOOL_UPSTREAM_ERROR", "外部服务请求失败")
         except httpx2.RequestError:
             return tool_error("TOOL_UNAVAILABLE", "外部服务暂时不可用")
@@ -94,3 +101,18 @@ class ToolRegistry:
             "ok": True,
             "data": dict(result),
         }
+
+    # 仅允许只读工具针对明确的临时故障自动重试。
+    def can_retry(
+        self,
+        name: str,
+        result: dict[str, object],
+    ) -> bool:
+        tool = self._tools.get(name)
+        if tool is None or not tool.read_only or result.get("ok") is not False:
+            return False
+
+        error = result.get("error")
+        return isinstance(error, dict) and error.get("code") in (
+            "TOOL_TIMEOUT", "TOOL_TEMPORARY_FAILURE",
+        )

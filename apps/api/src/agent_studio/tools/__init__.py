@@ -25,6 +25,7 @@ def build_tool_registry() -> ToolRegistry:
             ),
             args_model=NpmLatestArgs,
             handler=get_npm_latest,
+            read_only=True,
         )
     )
 
@@ -38,6 +39,7 @@ def build_tool_registry() -> ToolRegistry:
             ),
             args_model=GithubReleaseArgs,
             handler=get_github_release,
+            read_only=True,
         )
     )
 

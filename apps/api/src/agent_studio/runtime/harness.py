@@ -47,6 +47,8 @@ class RunBudget:
         self.started_at = started_at
         self.deadline = started_at + limits.agent_timeout_seconds
         self.used_iterations = 0
+        # 一个根 Turn 共享一组许可，重试和子执行不能另开配额。
+        self.tool_slots = asyncio.Semaphore(limits.tool_concurrency)
 
     # 只读同一个截止点，重复查询不会给任务续时。
     def remaining_seconds(self) -> float:
