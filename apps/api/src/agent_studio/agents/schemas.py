@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from agent_studio.runtime.harness import ExecutionLimits
+
 # 与 agents.revision 的 PostgreSQL INTEGER 范围对齐，拒绝布尔值和字符串隐式转换。
 ExpectedRevision = Annotated[int, Field(strict=True, ge=1, le=2_147_483_647)]
 
@@ -81,6 +83,8 @@ class AgentDraft(BaseModel):
     model_key: str = Field(min_length=1)
     system_prompt: str = Field(min_length=1)
     max_tokens: int = Field(strict=True, ge=1, le=4096)
+    # 旧草稿缺少执行参数时使用默认值，读取不会改写数据库。
+    limits: ExecutionLimits = Field(default_factory=ExecutionLimits)
 
 
 class AgentDraftSave(BaseModel):

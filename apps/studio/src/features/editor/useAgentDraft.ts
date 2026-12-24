@@ -3,6 +3,9 @@ import {
   ApiError, getAgent, getDraft, listModels, saveDraft,
   type Agent, type Draft, type ModelOption,
 } from '@agent-studio/sdk/agents'
+import { defaults as limitDefaults, limitFields, mergeLimits, validLimits, type Limits } from './executionLimits'
+
+type EditableDraft = Draft & { limits: Limits }
 
 interface Snapshot {
   agent: Agent
@@ -10,18 +13,20 @@ interface Snapshot {
   models: ModelOption[]
 }
 
-function defaults(snapshot: Snapshot): Draft {
-  return snapshot.draft ?? {
-    model_key: snapshot.models[0]?.key ?? '',
-    system_prompt: '',
-    max_tokens: 1024,
+function defaults(snapshot?: Snapshot): EditableDraft {
+  const draft = snapshot?.draft
+  return {
+    model_key: draft?.model_key ?? snapshot?.models[0]?.key ?? '',
+    system_prompt: draft?.system_prompt ?? '',
+    max_tokens: draft?.max_tokens ?? 1024,
+    limits: { ...limitDefaults, ...draft?.limits },
   }
 }
 
 export function useAgentDraft(id: string) {
   const saved = ref<Snapshot>()
   const remote = ref<Snapshot>()
-  const draft = ref<Draft>({ model_key: '', system_prompt: '', max_tokens: 1024 })
+  const draft = ref(defaults())
   const loading = ref(true)
   const saving = ref(false)
   const loadError = ref('')
@@ -37,9 +42,11 @@ export function useAgentDraft(id: string) {
     const original = defaults(saved.value)
     return original.model_key !== draft.value.model_key ||
       original.system_prompt !== draft.value.system_prompt ||
-      original.max_tokens !== draft.value.max_tokens
+      original.max_tokens !== draft.value.max_tokens ||
+      limitFields.some(({ key }) => original.limits[key] !== draft.value.limits[key])
   })
-  const valid = computed(() => !!model.value && !!draft.value.system_prompt.trim() && validTokens.value)
+  const valid = computed(() => !!model.value && !!draft.value.system_prompt.trim() &&
+    validTokens.value && validLimits(draft.value.limits))
   const canSave = computed(() => dirty.value && valid.value && !saving.value)
   const payload = computed(() => ({
     revision: saved.value?.agent.revision ?? 0,
@@ -57,7 +64,7 @@ export function useAgentDraft(id: string) {
   }
 
   function reset() {
-    if (saved.value) draft.value = { ...defaults(saved.value) }
+    if (saved.value) draft.value = defaults(saved.value)
     saveError.value = ''
   }
 
@@ -94,7 +101,7 @@ export function useAgentDraft(id: string) {
           saveError.value = '检测到版本冲突，暂时无法读取最新配置。已保留本地修改，请重试。'
         }
       } else if (status === 422) {
-        saveError.value = '配置未通过校验，请检查模型和生成参数。'
+        saveError.value = '配置未通过校验，请检查模型、生成参数和执行限制。'
       } else if (status === 404) {
         saveError.value = '智能体已归档或不存在，请先复制提示词。'
       } else {
@@ -136,6 +143,7 @@ export function useAgentDraft(id: string) {
       model_key: local.model_key === original.model_key ? latest.model_key : local.model_key,
       system_prompt: local.system_prompt === original.system_prompt ? latest.system_prompt : local.system_prompt,
       max_tokens: local.max_tokens === original.max_tokens ? latest.max_tokens : local.max_tokens,
+      limits: mergeLimits(original.limits, local.limits, latest.limits),
     }
   })
 
@@ -143,7 +151,7 @@ export function useAgentDraft(id: string) {
     if (!remote.value || !merged.value) return
     const next = keepLocal ? merged.value : defaults(remote.value)
     saved.value = remote.value
-    draft.value = { ...next }
+    draft.value = { ...next, limits: { ...next.limits } }
     remote.value = undefined
   }
 

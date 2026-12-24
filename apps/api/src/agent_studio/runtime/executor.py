@@ -35,13 +35,13 @@ from agent_studio.tools import build_tool_registry
 logger = logging.getLogger(__name__)
 
 
-# 领取执行权后检查剩余时间，业务执行受总截止点约束，终态在范围外提交。
+# 每个 Turn 用自己的草稿快照创建一份共享预算，终态在超时范围外提交。
 async def execute_turn(
     session_factory: async_sessionmaker[AsyncSession],
     *,
     agent_id: UUID,
     turn_id: UUID,
-    budget: RunBudget,
+    started_at: float,
 ) -> None:
     async with session_factory() as session:
         turn = await start_turn(session, turn_id)
@@ -50,10 +50,8 @@ async def execute_turn(
             return
 
         try:
-            if budget.remaining_seconds() <= 0:
-                raise AgentTimeoutError()
-
-            timeout = asyncio.timeout_at(budget.deadline)
+            # 读取快照前还不知道总时限，先建上下文，拿到配置后再设置截止点。
+            timeout = asyncio.timeout(None)
             try:
                 async with timeout:
                     async with session.begin():
@@ -74,6 +72,15 @@ async def execute_turn(
                         agent_id,
                         revision,
                     )
+                    # 排队和读取快照已消耗时间，若预算耗尽就不再加载历史或请求模型。
+                    budget = RunBudget(
+                        snapshot.limits,
+                        started_at=started_at,
+                    )
+                    if budget.remaining_seconds() <= 0:
+                        raise AgentTimeoutError()
+                    timeout.reschedule(budget.deadline)
+
                     history = await load_history(
                         session,
                         turn=turn,

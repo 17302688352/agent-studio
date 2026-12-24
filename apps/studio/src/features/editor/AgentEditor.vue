@@ -11,6 +11,8 @@ import Modal from '../../components/Modal.vue'
 import AgentIcon from '../agents/AgentIcon.vue'
 import AgentForm from '../agents/AgentForm.vue'
 import DraftPreview from './DraftPreview.vue'
+import ExecutionSettings from './ExecutionSettings.vue'
+import { limitFields, defaults as limitDefaults } from './executionLimits'
 import { useAgentDraft } from './useAgentDraft'
 import { useCopy } from './useCopy'
 import './editor.css'
@@ -182,6 +184,7 @@ onUnmounted(() => {
           </div>
           <p v-if="!validTokens" class="problem-text" role="alert">请输入 1 到 4096 之间的整数</p>
         </div>
+        <ExecutionSettings v-show="!focused" v-model="draft.limits" :disabled="saving" />
       </section>
       <DraftPreview
         :agent="saved.agent" :config="payload.draft" :model-name="model?.name"
@@ -216,6 +219,13 @@ onUnmounted(() => {
           <h3>{{ item.title }}</h3>
           <template v-if="item.value">
             <small>{{ item.value.model_key }} · {{ item.value.max_tokens }} tokens</small>
+            <dl class="limits-comparison">
+              <div v-for="{ key, label, unit } in limitFields" :key="key"
+                :class="{ differs: merged?.limits[key] !== (remote.draft?.limits?.[key] ?? limitDefaults[key]) }">
+                <dt>{{ label }}</dt>
+                <dd>{{ item.value.limits?.[key] ?? limitDefaults[key] }} {{ unit }}</dd>
+              </div>
+            </dl>
             <p>{{ item.value.system_prompt }}</p>
           </template>
           <p v-else>暂无草稿</p>

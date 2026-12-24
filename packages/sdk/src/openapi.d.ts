@@ -272,6 +272,7 @@ export interface components {
         };
         /** AgentDraft */
         AgentDraft: {
+            limits?: components["schemas"]["ExecutionLimits"];
             /** Max Tokens */
             max_tokens: number;
             /** Model Key */
@@ -356,6 +357,42 @@ export interface components {
             /** Model */
             model: string;
             usage?: components["schemas"]["TokenUsage"] | null;
+        };
+        /**
+         * ExecutionLimits
+         * @description 一次 Agent 执行所使用的限制配置。
+         */
+        ExecutionLimits: {
+            /**
+             * Agent Timeout Seconds
+             * @default 60
+             */
+            agent_timeout_seconds: number;
+            /**
+             * Context Rounds
+             * @default 6
+             */
+            context_rounds: number;
+            /**
+             * Max Iterations
+             * @default 5
+             */
+            max_iterations: number;
+            /**
+             * Tool Concurrency
+             * @default 2
+             */
+            tool_concurrency: number;
+            /**
+             * Tool Retries
+             * @default 1
+             */
+            tool_retries: number;
+            /**
+             * Tool Timeout Seconds
+             * @default 10
+             */
+            tool_timeout_seconds: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {

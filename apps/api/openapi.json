@@ -70,6 +70,9 @@
       "AgentDraft": {
         "additionalProperties": false,
         "properties": {
+          "limits": {
+            "$ref": "#/components/schemas/ExecutionLimits"
+          },
           "max_tokens": {
             "maximum": 4096.0,
             "minimum": 1.0,
@@ -333,6 +336,50 @@
           "finish_reason"
         ],
         "title": "ChatResponse",
+        "type": "object"
+      },
+      "ExecutionLimits": {
+        "additionalProperties": false,
+        "description": "一次 Agent 执行所使用的限制配置。",
+        "properties": {
+          "agent_timeout_seconds": {
+            "default": 60.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Agent Timeout Seconds",
+            "type": "number"
+          },
+          "context_rounds": {
+            "default": 6,
+            "minimum": 1.0,
+            "title": "Context Rounds",
+            "type": "integer"
+          },
+          "max_iterations": {
+            "default": 5,
+            "minimum": 1.0,
+            "title": "Max Iterations",
+            "type": "integer"
+          },
+          "tool_concurrency": {
+            "default": 2,
+            "minimum": 1.0,
+            "title": "Tool Concurrency",
+            "type": "integer"
+          },
+          "tool_retries": {
+            "default": 1,
+            "minimum": 0.0,
+            "title": "Tool Retries",
+            "type": "integer"
+          },
+          "tool_timeout_seconds": {
+            "default": 10.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Tool Timeout Seconds",
+            "type": "number"
+          }
+        },
+        "title": "ExecutionLimits",
         "type": "object"
       },
       "HTTPValidationError": {

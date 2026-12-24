@@ -69,6 +69,9 @@
 .comparison section { padding: 18px; background: var(--canvas); border-radius: 12px; overflow-wrap: anywhere }
 .comparison h3 { font-size: 15px; margin: 0 }
 .comparison small { color: var(--secondary) }
+.limits-comparison { display: grid; gap: 5px; font-size: 12px; color: var(--secondary); font-variant-numeric: tabular-nums }
+.limits-comparison div { display: flex; justify-content: space-between; gap: 8px }
+.limits-comparison .differs { color: #3458a2; font-weight: 600 }
 .comparison p { overflow: auto; max-height: 32vh; margin-top: 14px; white-space: pre-wrap; line-height: 1.7 }
 
 @container (max-width: 820px) {
