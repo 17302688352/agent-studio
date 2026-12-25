@@ -30,6 +30,10 @@ from agent_studio.runtime.service import (
     finish_turn,
     start_turn,
 )
+from agent_studio.runtime.tool_middleware import (
+    build_tool_audit,
+    build_tool_policy,
+)
 from agent_studio.tools import build_tool_registry
 
 logger = logging.getLogger(__name__)
@@ -110,10 +114,23 @@ async def execute_turn(
                         if step.state in ("tools", "limit"):
                             parts.clear()
 
-                    if str(agent_id) == RuntimeSettings().tool_agent_id:
+                    # 一轮只读一次配置，工具发现与执行放行使用同一份权限。
+                    settings = RuntimeSettings()
+                    if str(agent_id) == settings.tool_agent_id:
+                        allowed_tools = settings.allowed_tools
+
+                        # 审计放在策略外层，拒绝和异常也会经过审计收尾。
+                        tool_middlewares = (
+                            build_tool_audit(
+                                agent_id=agent_id,
+                                turn_id=turn.id,
+                            ),
+                            build_tool_policy(allowed_tools),
+                        )
                         events = run_agent_loop(
                             turn.question,
-                            registry=build_tool_registry(),
+                            registry=build_tool_registry(allowed_tools),
+                            tool_middlewares=tool_middlewares,
                             model_id=snapshot.model_id,
                             system_prompt=snapshot.system_prompt,
                             max_tokens=snapshot.max_tokens,
@@ -209,8 +226,9 @@ async def execute_turn(
                 status="failed",
                 error_code=exc.code,
             )
-        except Exception:
-            logger.exception("Turn execution failed")
+        except Exception as exc:
+            # 工具异常可能携带参数或响应正文，普通日志只写内部标识和异常类型。
+            logger.error("Turn execution failed turn_id=%s type=%s", turn_id, type(exc).__name__)
             await finish_turn(
                 session,
                 turn.id,

@@ -27,6 +27,7 @@ from agent_studio.runtime.middleware import (
     run_chain,
 )
 from agent_studio.runtime.schemas import RunStep
+from agent_studio.tools import public_tool_name
 from agent_studio.tools.calls import ToolCall
 from agent_studio.tools.registry import ToolRegistry, tool_error
 
@@ -67,7 +68,7 @@ async def execute_single_tool(
 
     step = RunStep(
         key=f"tool-{iteration}-{index}", kind="tool", iteration=iteration,
-        name=call.name, state="running",
+        name=public_tool_name(call.name), state="running",
     )
 
     if on_step:

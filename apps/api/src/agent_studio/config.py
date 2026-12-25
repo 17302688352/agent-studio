@@ -1,9 +1,16 @@
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 API_DIR = Path(__file__).resolve().parents[2]
+
+
+type ToolName = Literal[
+    "get_npm_latest",
+    "get_github_release",
+]
 
 
 class ArkSettings(BaseSettings):
@@ -30,6 +37,12 @@ class RuntimeSettings(BaseSettings):
     )
 
     tool_agent_id: str | None = None
+
+    # 未配置时兼容原有两个工具，显式传入 [] 则关闭全部工具。
+    allowed_tools: frozenset[ToolName] = frozenset({
+        "get_npm_latest",
+        "get_github_release",
+    })
 
 
 class DatabaseSettings(BaseSettings):
