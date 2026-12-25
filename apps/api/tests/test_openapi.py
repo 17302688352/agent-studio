@@ -12,9 +12,8 @@ from agent_studio.exceptions import (
 from agent_studio.main import app
 
 
-def test_chat_openapi_contract() -> None:
-    with TestClient(app) as client:
-        document = client.get("/openapi.json").json()
+def test_chat_openapi_contract(client: TestClient) -> None:
+    document = client.get("/openapi.json").json()
     operation = document["paths"]["/api/chat"]["post"]
     schemas = document["components"]["schemas"]
     body = operation["requestBody"]
@@ -51,8 +50,10 @@ def test_chat_openapi_contract() -> None:
     ("status", "error"),
     [(502, ModelInvalidResponseError), (503, ModelRateLimitError), (504, ModelTimeoutError)],
 )
-def test_error_body_matches_documented_schema(status: int, error: type[ModelError]) -> None:
-    with TestClient(app) as client, patch("agent_studio.main.generate_reply", side_effect=error()):
+def test_error_body_matches_documented_schema(
+    client: TestClient, status: int, error: type[ModelError]
+) -> None:
+    with patch("agent_studio.main.generate_reply", side_effect=error()):
         response = client.post("/api/chat", json={"question": "你好"})
     assert response.status_code == status
     document = app.openapi()

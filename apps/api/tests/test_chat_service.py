@@ -19,7 +19,6 @@ from agent_studio.exceptions import (
     ModelUnavailableError,
     ModelUpstreamError,
 )
-from agent_studio.main import app
 
 
 def completion(**overrides) -> httpx2.Response:
@@ -157,10 +156,11 @@ async def test_response_requires_text(upstream: AsyncMock, choices: list) -> Non
     ],
     ids=["missing-message", "negative-usage"],
 )
-def test_invalid_completion_returns_502(upstream: AsyncMock, invalid_fields: dict) -> None:
+def test_invalid_completion_returns_502(
+    client: TestClient, upstream: AsyncMock, invalid_fields: dict
+) -> None:
     upstream.return_value = completion(**invalid_fields)
-    with TestClient(app) as client:
-        response = client.post("/api/chat", json={"question": "private question"})
+    response = client.post("/api/chat", json={"question": "private question"})
     assert response.status_code == 502
     assert response.json() == {
         "detail": {"code": "MODEL_INVALID_RESPONSE", "message": "模型返回结果异常，请重新尝试"}

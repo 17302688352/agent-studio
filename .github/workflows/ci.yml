@@ -27,9 +27,6 @@ jobs:
       - name: Check OpenAPI and SDK types
         run: pnpm api:check
       - name: Run offline tests
-        # TestClient initializes the lazy engine. These tests never connect to PostgreSQL.
-        env:
-          DB_PASSWORD: offline-test-only
         run: pnpm test
       - name: Type check and build Studio
         run: pnpm build

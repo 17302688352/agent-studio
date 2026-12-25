@@ -13,9 +13,6 @@ from agent_studio.exceptions import (
     ModelUnavailableError,
     ModelUpstreamError,
 )
-from agent_studio.main import app
-
-client = TestClient(app)
 
 
 @pytest.mark.parametrize(
@@ -32,7 +29,7 @@ client = TestClient(app)
     ids=["timeout", "rate-limit", "config", "unavailable", "invalid", "upstream", "base"],
 )
 def test_chat_model_error(
-    error_type: type[ModelError], status: int, code: str, message: str
+    client: TestClient, error_type: type[ModelError], status: int, code: str, message: str
 ) -> None:
     question = "请用一句话解释什么是 AI Agent。"
     internal_message = "internal-sensitive-test-message"
@@ -51,7 +48,7 @@ def test_chat_model_error(
     [{}, {"question": None}, {"question": ""}, {"question": " \t\n "}, {"question": "a" * 2001}],
     ids=["missing", "null", "empty", "whitespace", "too-long"],
 )
-def test_chat_invalid_question(payload: dict[str, object]) -> None:
+def test_chat_invalid_question(client: TestClient, payload: dict[str, object]) -> None:
     with patch("agent_studio.main.generate_reply") as reply:
         response = client.post("/api/chat", json=payload)
 
@@ -60,7 +57,7 @@ def test_chat_invalid_question(payload: dict[str, object]) -> None:
     reply.assert_not_called()
 
 
-def test_chat_success() -> None:
+def test_chat_success(client: TestClient) -> None:
     result = ChatResponse(
         answer="AI Agent 可以自主规划并调用工具。",
         model="test-model",

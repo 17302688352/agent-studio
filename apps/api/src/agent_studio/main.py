@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -16,9 +17,13 @@ from agent_studio.database import build_app_engine, build_session_factory
 from agent_studio.exceptions import ModelError
 from agent_studio.models.router import router as models_router
 from agent_studio.runtime.router import router as runtime_router
+from agent_studio.runtime.service import interrupt_stale_turns
 from agent_studio.runtime.tasks import TurnTaskManager
 
+logger = logging.getLogger(__name__)
 
+
+# 单进程独占任务时，先处理上次退出遗留的轮次，再接受新请求。
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     engine = build_app_engine()
@@ -30,8 +35,18 @@ async def lifespan(app: FastAPI):
     )
 
     try:
+        async with app.state.session_factory() as session:
+            count = await interrupt_stale_turns(session)
+
+        if count:
+            logger.warning(
+                "服务重启，已将 %d 个遗留任务标记为中断",
+                count,
+            )
+
         yield
     finally:
+        # shutdown 还需要写入终态，必须在释放连接池之前执行。
         try:
             await app.state.turn_task_manager.shutdown()
         finally:

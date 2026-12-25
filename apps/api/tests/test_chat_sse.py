@@ -39,9 +39,8 @@ def test_done_keeps_null_usage_and_finish_reason():
     [{}, {"question": None}, {"question": " \n "}, {"question": "a" * 2001}],
     ids=["missing", "null", "blank", "too-long"],
 )
-def test_invalid_question_returns_json_before_streaming(payload, upstream: AsyncMock):
-    with TestClient(app) as client:
-        response = client.post(PATH, json=payload)
+def test_invalid_question_returns_json_before_streaming(client: TestClient, payload, upstream: AsyncMock):
+    response = client.post(PATH, json=payload)
     assert response.status_code == 422
     assert response.headers["content-type"].startswith("application/json")
     assert response.json()["detail"][0]["loc"] == ["body", "question"]

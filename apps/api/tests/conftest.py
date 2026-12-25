@@ -1,11 +1,22 @@
+from collections.abc import Iterator
+from contextlib import closing
 from unittest.mock import AsyncMock
 
 import httpx2
 import openai
 import pytest
+from fastapi.testclient import TestClient
 
 from agent_studio import chat
 from agent_studio.config import ArkSettings
+from agent_studio.main import app
+
+
+# 离线路由测试只负责关闭客户端，不进入会扫描数据库的应用 lifespan。
+@pytest.fixture
+def client() -> Iterator[TestClient]:
+    with closing(TestClient(app)) as test_client:
+        yield test_client
 
 
 @pytest.fixture

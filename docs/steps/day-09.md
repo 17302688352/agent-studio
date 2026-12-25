@@ -1,0 +1,55 @@
+# D09 · Harness 生命周期与 Middleware
+
+按[实战计划](../../agent-studio-v1-plan.md)依次推进生命周期、Middleware 设计与执行链、审计脱敏和策略拦截、Studio 诊断、综合验收。当前只进行 09.1。
+
+## 09.1 · 进程退出后，谁负责结束 Turn？（已验收）
+
+PostgreSQL 保存的是 Turn 状态与事件。执行任务在 API 进程的事件循环中，由 TurnTaskManager 持有引用。进程异常退出时，数据库里已经提交的记录仍然存在。
+
+| 发生的事 | 现有行为与目标 |
+| --- | --- |
+| 页面断开 SSE | 只结束订阅。任务继续，重新订阅时用原 turn_id 和最后消费的 sequence 作为 after |
+| 用户点击停止 | 取消接口先竞争 cancelled 终态，成功后请求取消本地任务，取消沿等待链传给子任务 |
+| 服务正常关闭 | lifespan 退出时，shutdown 取消并等待本进程持有的任务，将仍可结束的取消任务标记为 interrupted / SERVER_SHUTDOWN |
+| 进程异常消失 | 退出清理可能完全不执行。下一次启动时须收尾遗留的 pending、running，标记 interrupted / SERVER_RESTARTED |
+
+### 修改前的故障复现
+
+在 apps/api 通过 `uv run --locked --offline --env-file ../../infra/.env python -u -` 运行临时父子进程实验。数据库只连接 agent_studio_migrations。用本地异步生成器控制模型增量，在两个会话中分别创建待调度任务和实际运行的任务。后者通过 FastAPI 路由和任务管理器写入两条 delta，再让临时子进程以退出码 17 直接结束，跳过 shutdown。未调用方舟，也未停止开发服务。
+
+重新进入应用 lifespan 后，任务表大小为 0，数据库仍有 pending、running 各一条。两个会话用新 request_id 提问均返回 409。运行中断的那一轮用 after=1 读到了第 2 条 delta，库中没有 terminal，继续等待 400 ms 仍无新事件。实验结束后仅清理本次临时记录，隔离库恢复为 6 个 Agent、0 会话、0 Turn、0 事件。
+
+### 手写范围与验收约定
+
+1. [runtime/service.py](../../apps/api/src/agent_studio/runtime/service.py) 增加 interrupt_stale_turns。在短事务中取出活跃 Turn 的 ID，结束查询事务后逐个复用 finish_turn。只统计实际成功转换的记录。每个 Turn 的状态和 terminal 在同一事务提交。
+2. [main.py](../../apps/api/src/agent_studio/main.py) 在 lifespan 的 try 内、yield 前执行清理。清理失败时让启动失败，仍由 finally 负责资源释放。只在独占同一数据库的单 API 进程启动阶段运行。不能在多 worker 环境中无条件扫描全部活跃任务。
+3. 验收时复现同一故障。已有增量保留，after=1 依次读到第 2 条 delta 和第 3 条 terminal。确认第二次启动无重复写入，已结束任务不变，旧请求幂等，新提问可继续。禁止自动重跑模型或工具。
+4. 离线 TestClient 只测试路由，不执行启动清理。真实启动实验单独使用隔离库。
+
+### 修复与验收
+
+首次复现暴露了一个只有遗留数据存在时才触发的问题。循环仍在查询事务里，finish_turn 再次对同一 Session 执行 begin，SQLAlchemy 抛出 InvalidRequestError。将循环移出查询事务，保留每轮单独提交的设计。清理复杂度与遗留轮次数成正比，适用于 V1 单进程启动。
+
+沿用上面的临时 Python 命令，在隔离库、独立子进程和临时 Uvicorn 服务上验证。仅故障控制使用本机增量生成器或回环 SSE 服务，未调用方舟。
+
+- 异常退出后，连续两次启动分别清理 2、0 条。原来 pending 的任务仅有一条 terminal，running 的任务保留两条 delta 再追加一条 terminal。既有 completed 轮次及事件不变，迟到增量与重复终态均被拒绝。旧 request_id 返回 200 和原轮次，两个会话用新 ID 均返回 201。
+- 重启后真实 HTTP 订阅 after=1 收到序号 2 的 beta 和序号 3 的 interrupted / SERVER_RESTARTED，after=3 正常结束且无正文。另一次运行中读取第 1 帧后断开连接，任务仍为 running。后台完成后补读第 2、3 帧，最终回答 firstsecond 无重复。
+- 6 个并发取消请求都拿到 cancelled，只有一次取消传播和一条终态。正常关停留下 interrupted / SERVER_SHUTDOWN。另用真实 OpenAI 兼容 SDK 连接本机 SSE 服务，收到第一段后取消，服务端观察到 TCP EOF，SDK 客户端关闭，任务表和连接池借出数归零。
+- 在第二条终态事件 flush 之后、事务提交之前注入异常，启动被阻止。第一轮已提交，第二轮状态和事件同时回滚。下次启动仅处理 1 条，第一轮未被改写。隔离库最终恢复为 6 个 Agent、0 会话、0 Turn、0 事件。
+- [共享客户端](../../apps/api/tests/conftest.py) 使用 closing(TestClient(app)) 关闭客户端，避免进入应用 lifespan。移除工作流的占位 DB_PASSWORD。在 apps/api 运行 `uv run --locked --offline python -`，临时拦截 main.build_app_engine 和 asyncpg.connect 并调用 pytest.main(["-q"])。66 项通过，两处调用均为 0。此项为本地验证，远程工作流待推送。
+
+**面试追问**　为什么不直接重放执行？进程退出前，外部操作可能已经成功，数据库却来不及记录回执。自动重试有重复执行风险。先可靠结束旧轮次，保留可补读事件，再由用户决定是否发起新请求。
+
+## 09.2 · Middleware 与洋葱模型（设计阶段）
+
+在 [execute_single_tool](../../apps/api/src/agent_studio/runtime/loop.py) 的一次工具调用中，外层审计需要看到成功、策略拒绝、异常和取消。内层策略负责决定是否执行。下一步用一个函数表示余下的调用链，每层可以等待它返回，也可以直接返回拒绝结果。
+
+| 场景 | 实际顺序与约束 |
+| --- | --- |
+| 正常 | 审计进入 → 策略放行 → 工具 → 策略返回 → 审计收尾 |
+| 拒绝 | 审计进入 → 策略返回 TOOL_FORBIDDEN → 审计收尾。工具分发、许可申请、重试都不发生 |
+| 异常或取消 | 沿已进入的层逆序执行 finally。不要在 finally 中 return，不要把取消转换为工具结果 |
+
+建议在工具逻辑调用外包裹审计和策略，重试循环留在内部。一次模型工具调用对应一条最终结果，即使底层有多次 HTTP 尝试。每个并发调用拥有自己的上下文和 next，不能共用可变游标。执行预算仍由根 Turn 共享。
+
+模型返回的是异步流。计时或清理要覆盖流消费和关闭，仅获取异步生成器对象时，模型可能还未发出请求。09.3 先从有明确返回值的工具调用学习组合，再处理流式消费边界。

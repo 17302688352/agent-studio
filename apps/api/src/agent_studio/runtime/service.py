@@ -352,6 +352,7 @@ async def start_turn(
     return result
 
 
+# 条件更新决定谁能结束这一轮，胜出方在同一事务写入唯一终态事件。
 async def finish_turn(
     session: AsyncSession,
     turn_id: UUID,
@@ -428,6 +429,29 @@ async def finish_turn(
         result = TurnRead.model_validate(turn)
 
     return result
+
+
+# 仅在单实例启动时调用，保留已提交的增量，不重放模型或工具请求。
+async def interrupt_stale_turns(
+    session: AsyncSession,
+) -> int:
+    async with session.begin():
+        stmt = select(Turn.id).where(Turn.status.in_(("pending", "running")))
+        turn_ids = (await session.scalars(stmt)).all()
+
+    # 先结束查询事务，finish_turn 为每个轮次单独开启并提交事务。
+    count = 0
+    for turn_id in turn_ids:
+        turn = await finish_turn(
+            session,
+            turn_id,
+            status="interrupted",
+            error_code="SERVER_RESTARTED",
+        )
+        if turn is not None:
+            count += 1
+
+    return count
 
 
 async def get_turn(
