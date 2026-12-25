@@ -20,6 +20,12 @@ from agent_studio.runtime.harness import (
     RunBudget,
     TurnStoppedError,
 )
+from agent_studio.runtime.middleware import (
+    ToolContext,
+    ToolMiddleware,
+    ToolResult,
+    run_chain,
+)
 from agent_studio.runtime.schemas import RunStep
 from agent_studio.tools.calls import ToolCall
 from agent_studio.tools.registry import ToolRegistry, tool_error
@@ -28,7 +34,7 @@ type StepSink = Callable[[RunStep], Awaitable[None]]
 
 
 # 只摘取两个只读工具允许展示的字段，不把原始响应存入调试事件。
-def tool_outcome(step: RunStep, result: dict[str, object], duration_ms: int) -> RunStep:
+def tool_outcome(step: RunStep, result: ToolResult, duration_ms: int) -> RunStep:
     data = result.get("data")
     if result.get("ok") and isinstance(data, dict):
         changes = data.get("changes")
@@ -47,7 +53,7 @@ def tool_outcome(step: RunStep, result: dict[str, object], duration_ms: int) -> 
     ))
 
 
-# 子任务只上报步骤和返回结果，消息列表由父任务统一写入。
+# 每个子任务独立进入中间件链，策略短路的结果也要回到执行时间线。
 async def execute_single_tool(
     *,
     call: ToolCall,
@@ -56,7 +62,8 @@ async def execute_single_tool(
     registry: ToolRegistry,
     budget: RunBudget,
     on_step: StepSink | None = None,
-) -> dict[str, object]:
+    tool_middlewares: Sequence[ToolMiddleware] = (),
+) -> ToolResult:
 
     step = RunStep(
         key=f"tool-{iteration}-{index}", kind="tool", iteration=iteration,
@@ -66,14 +73,28 @@ async def execute_single_tool(
     if on_step:
         await on_step(step)
 
-    # 对用户展示的耗时包括等待许可和重试退避。
+    # 展示整次逻辑调用的耗时，包括中间件、等待许可和重试退避。
     started = perf_counter()
 
-    result = await execute_tool_with_retry(
-        registry,
-        name=call.name,
-        arguments=call.arguments,
-        budget=budget,
+    context = ToolContext(
+        call_id=call.id,
+        tool_name=call.name,
+        iteration=iteration,
+    )
+
+    # 中间件放行后才申请工具许可，内部重试不会重复进入中间件链。
+    async def execute() -> ToolResult:
+        return await execute_tool_with_retry(
+            registry,
+            name=call.name,
+            arguments=call.arguments,
+            budget=budget,
+        )
+
+    result = await run_chain(
+        context=context,
+        middlewares=tool_middlewares,
+        handler=execute,
     )
 
     if on_step:
@@ -92,6 +113,7 @@ async def append_tool_results(
     content: str | None = None,
     iteration: int = 1,
     on_step: StepSink | None = None,
+    tool_middlewares: Sequence[ToolMiddleware] = (),
 ) -> None:
     tool_calls = []
 
@@ -117,7 +139,7 @@ async def append_tool_results(
     )
 
     # 同一批工具并发执行，TaskGroup 完成后再按原调用顺序回填。
-    tasks: list[asyncio.Task[dict[str, object]]] = []
+    tasks: list[asyncio.Task[ToolResult]] = []
     try:
         async with asyncio.TaskGroup() as group:
             for index, call in enumerate(decision.calls):
@@ -129,6 +151,7 @@ async def append_tool_results(
                         registry=registry,
                         budget=budget,
                         on_step=on_step,
+                        tool_middlewares=tool_middlewares,
                     )
                 )
                 tasks.append(task)
@@ -176,6 +199,7 @@ async def run_agent_loop(
     history: Sequence[dict[str, str]] = (),
     budget: RunBudget,
     on_step: StepSink | None = None,
+    tool_middlewares: Sequence[ToolMiddleware] = (),
 ) -> AsyncGenerator[ReplyEvent, None]:
 
     # 1. 构建当前 Turn 的消息列表
@@ -264,6 +288,7 @@ async def run_agent_loop(
             content="".join(delta.content for delta in deltas) or None,
             iteration=iteration,
             on_step=on_step,
+            tool_middlewares=tool_middlewares,
         )
 
 
@@ -274,7 +299,7 @@ async def execute_tool_attempt(
     name: str,
     arguments: str,
     budget: RunBudget,
-) -> dict[str, object]:
+) -> ToolResult:
 
     deadline = budget.tool_deadline()
 
@@ -302,7 +327,7 @@ async def execute_tool_with_retry(
     name: str,
     arguments: str,
     budget: RunBudget,
-) -> dict[str, object]:
+) -> ToolResult:
 
     retries = budget.limits.tool_retries
     attempt = 0
