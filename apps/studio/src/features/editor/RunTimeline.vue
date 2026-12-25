@@ -1,24 +1,28 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ArrowUpRight, ChevronRight, CircleAlert, GitBranch, Package, Sparkles, Wrench, Workflow } from '@lucide/vue'
+import { ArrowUpRight, ChevronRight, CircleAlert, GitBranch, Package, ShieldBan, Sparkles, Wrench, Workflow } from '@lucide/vue'
 import type { RunStep } from '@agent-studio/sdk/runtime'
 
-const props = defineProps<{ steps: RunStep[]; active: boolean }>()
+const props = defineProps<{ steps: RunStep[]; phase: string; disconnected?: boolean }>()
+const active = computed(() => props.phase === 'streaming')
 // 默认跟随运行状态，手动展开或收起后尊重用户选择。
 const preference = ref<boolean>()
-const expanded = computed(() => preference.value ?? props.active)
+const expanded = computed(() => preference.value ?? active.value)
 const selected = ref<string>()
 const models = computed(() => props.steps.filter(step => step.kind === 'model'))
 const toolCount = computed(() => props.steps.length - models.value.length)
-const failed = computed(() => props.steps.filter(step => step.state === 'error').length)
+// 策略拦截没有触达外部工具，不能算作执行失败。
+const denied = (step: RunStep) => step.error_code === 'TOOL_FORBIDDEN'
+const blocked = computed(() => props.steps.filter(denied).length)
+const failed = computed(() => props.steps.filter(step => step.state === 'error' && !denied(step)).length)
 const maxTime = computed(() => Math.max(1, ...props.steps.map(step => step.duration_ms ?? 0)))
-const current = computed(() => props.steps.at(-1)!)
+const current = computed(() => props.steps.find(step => step.state === 'running'))
 const number = new Intl.NumberFormat('zh-CN')
 
 function toolName(step: RunStep) {
   if (step.name === 'get_npm_latest') return '查询 npm 版本'
   if (step.name === 'get_github_release') return '查询 GitHub 发布记录'
-  return step.name
+  return step.name === 'unknown' ? '未知工具' : step.name
 }
 
 function label(step: RunStep) {
@@ -30,17 +34,33 @@ function label(step: RunStep) {
 }
 
 function tag(step: RunStep) {
-  if (step.state === 'running') return props.active ? '进行中' : '未完成'
+  if (step.state === 'running') {
+    if (active.value) return props.disconnected ? '等待同步' : '进行中'
+    if (props.phase === 'interrupted') return '已中断'
+    if (props.phase === 'stopped') return '已停止'
+    if (props.phase === 'timed_out') return '已超时'
+    return '未完成'
+  }
+  if (denied(step)) return '未授权'
+  if (step.error_code === 'TOOL_TIMEOUT') return '超时'
   if (step.state === 'error') return '失败'
   if (step.kind === 'model') return step.usage ? number.format(step.usage.total_tokens) + ' tokens' : ''
   return [step.package, step.version].filter(Boolean).join(' ')
 }
 
 function icon(step: RunStep) {
+  if (denied(step)) return ShieldBan
   if (step.state === 'error' || step.state === 'limit') return CircleAlert
   if (step.kind === 'model') return Sparkles
   if (step.name === 'get_npm_latest') return Package
   return step.name === 'get_github_release' ? GitBranch : Wrench
+}
+
+function detail(step: RunStep) {
+  if (denied(step)) return '当前智能体未获授权，服务端已拦截请求。此工具没有执行。'
+  if (step.error_code === 'TOOL_TIMEOUT') return '工具未在时限内返回，模型可以根据其他结果继续回答。'
+  if (step.state === 'limit') return '已用完决策次数，本次请求的工具没有执行。'
+  return step.summary
 }
 
 function time(ms: number) {
@@ -55,32 +75,32 @@ function source(url?: string | null) {
 <template>
   <section class="trace" aria-label="执行时间线">
     <button type="button" class="overview" :aria-expanded="expanded" @click="preference = !expanded">
-      <Workflow class="mark" :class="{ live: active }" />
-      <span aria-live="polite">{{ active ? (expanded ? '执行中' : label(current) + '…') : '执行过程' }}</span>
-      <span class="count">{{ models.length }} 次决策 · {{ toolCount }} 次工具调用</span>
-      <span v-if="failed" class="issue">{{ failed }} 次工具失败</span>
+      <Workflow class="mark" :class="{ live: active && !disconnected }" />
+      <span aria-live="polite">{{ active && !disconnected ? (!expanded && current ? label(current) + '…' : '执行中') : '执行过程' }}</span>
+      <span class="count">{{ models.length }} 次决策<template v-if="toolCount"> · {{ toolCount }} 次工具{{ blocked ? '请求' : '调用' }}</template></span>
+      <span v-if="blocked" class="issue blocked"><ShieldBan />拦截 {{ blocked }} 次</span>
+      <span v-if="failed" class="issue">失败 {{ failed }} 次</span>
       <ChevronRight class="chevron" />
     </button>
     <ol v-if="expanded" class="steps">
       <li v-for="step in steps" :key="step.key"
         :class="{ tool: step.kind === 'tool', issue: step.state === 'error' || step.state === 'limit',
-                  live: active && step.state === 'running' }">
+                  live: active && !disconnected && step.state === 'running' }">
         <button type="button" class="step" :aria-expanded="selected === step.key"
           @click="selected = selected === step.key ? undefined : step.key">
           <component :is="icon(step)" class="node" />
           <span class="caption">{{ label(step) }}</span>
           <span class="tag">{{ tag(step) }}</span>
-          <span v-if="step.duration_ms != null" class="timing">
+          <span v-if="!denied(step) && step.duration_ms != null" class="timing">
             <i aria-hidden="true"><b :style="{ width: Math.max(4, 100 * step.duration_ms / maxTime) + '%' }" /></i>
             {{ time(step.duration_ms) }}
           </span>
           <ChevronRight class="chevron" />
         </button>
         <div v-if="selected === step.key" class="inspector">
-          <p class="identity">第 {{ step.iteration }} 次决策 · {{ step.name }}</p>
+          <p v-if="detail(step)" class="description">{{ detail(step) }}</p>
+          <p class="identity">第 {{ step.iteration }} 次决策 · {{ step.name }}<template v-if="step.error_code"> · {{ step.error_code }}</template></p>
           <p v-if="step.usage">输入 {{ number.format(step.usage.prompt_tokens) }} · 输出 {{ number.format(step.usage.completion_tokens) }} tokens</p>
-          <p v-if="step.summary">{{ step.summary }}</p>
-          <p v-if="step.error_code" class="issue">{{ step.error_code }}</p>
           <a v-if="source(step.source)" :href="source(step.source)" target="_blank" rel="noopener noreferrer">
             查看{{ step.name === 'get_npm_latest' ? ' npm ' : ' GitHub ' }}来源<ArrowUpRight />
           </a>
@@ -101,6 +121,8 @@ function source(url?: string | null) {
 .overview:hover, .step:hover { background: #24223709; color: var(--ink) }
 .overview > span:first-of-type { font-size: 13px; color: var(--ink); font-weight: 550 }
 .mark { color: var(--model); width: 16px; height: 16px }
+.blocked { display: inline-flex; align-items: center; gap: 4px }
+.blocked .lucide { width: 14px; height: 14px }
 .chevron { width: 13px; height: 13px; color: var(--muted); transition: transform .16s }
 [aria-expanded=true] > .chevron { transform: rotate(90deg) }
 .steps { list-style: none; margin: 4px 0 12px; padding: 0; animation: reveal .16s ease-out }
@@ -120,7 +142,8 @@ li:not(:last-child)::after {
 .timing i { display: block; width: 50px; height: 4px; border-radius: 4px; background: #1815270a }
 .timing b { display: block; height: 100%; background: var(--tint); opacity: .62; border-radius: inherit }
 .inspector { margin: 0 10px 0 23px; padding: 1px 0 10px; line-height: 1.8; user-select: text; animation: reveal .15s ease-out }
-.identity { font-variant-numeric: tabular-nums }
+.identity { color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+.description { font-size: 13px; margin: 0 0 3px }
 .inspector a { color: #395baf; display: inline-flex; align-items: center; gap: 2px }
 .inspector a:hover { text-decoration: underline }
 .inspector .lucide { width: 13px; height: 13px }
@@ -135,5 +158,11 @@ li:not(:last-child)::after {
   .tag { flex: none; font-size: 11px }
   li:not(:last-child)::after { top: 32px }
   .overview { min-height: 36px; gap: 5px }
+}
+@container (max-width: 355px) {
+  .step { flex-wrap: wrap; gap: 2px 6px; padding-block: 6px }
+  .caption { max-width: calc(100% - 48px); overflow-wrap: anywhere }
+  .timing { font-size: 11px }
+  .blocked .lucide { display: none }
 }
 </style>

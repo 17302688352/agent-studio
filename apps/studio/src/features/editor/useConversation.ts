@@ -6,6 +6,7 @@ import {
 } from '@agent-studio/sdk/runtime'
 
 type Selection = Pick<Session, 'id' | 'agent_revision'>
+export const maxReconnects = 3
 export type Message = Turn & { firstText?: number; elapsed?: number }
 
 export function isActive(turn?: Pick<Turn, 'status'>) {
@@ -19,7 +20,7 @@ export function useConversation(agentId: string) {
   const busy = computed(() => isActive(last.value))
   const loading = ref(false)
   const stopping = ref(false)
-  const reconnecting = ref(false)
+  const reconnectAttempt = ref(0)
   const error = ref('')
   const recovery = ref<'retry' | 'sync' | 'reload' | 'resume'>()
   const input = ref('')
@@ -40,7 +41,7 @@ export function useConversation(agentId: string) {
   function disconnect() {
     clearTimeout(timer)
     subscription?.abort()
-    reconnecting.value = false
+    reconnectAttempt.value = 0
   }
 
   function select(session?: Selection) {
@@ -63,18 +64,19 @@ export function useConversation(agentId: string) {
     } catch { /* 浏览器禁用存储时仍可使用历史列表 */ }
   }
 
+  // 重连沿用当前 Turn 和最后消费的事件序号，收到新事件才重置重试次数。
   async function listen(attempt = 0) {
     const turn = last.value
     if (!turn || !isActive(turn)) return
     disconnect()
     subscription = new AbortController()
     const { signal } = subscription
-    reconnecting.value = attempt > 0
+    reconnectAttempt.value = attempt
     try {
       for await (const event of subscribeTurn(agentId, turn, cursor, signal)) {
         if (signal.aborted) return
         cursor = event.id
-        reconnecting.value = false
+        reconnectAttempt.value = 0
         attempt = 0
         // 同一节点的开始和结束共用 key，断线补读也沿用原有顺序。
         if (event.type === 'step') {
@@ -102,20 +104,26 @@ export function useConversation(agentId: string) {
       }
     } catch (cause) {
       if (signal.aborted) return
-      if (attempt < 3 && !(cause instanceof ApiError && cause.status === 404)) {
-        reconnecting.value = true
+      if (cause instanceof ApiError && cause.status === 404) {
+        reconnectAttempt.value = 0
+        error.value = '找不到本轮记录，请重新加载会话。'
+        recovery.value = 'reload'
+        return
+      }
+      if (attempt < maxReconnects) {
+        reconnectAttempt.value = attempt + 1
         timer = setTimeout(() => void listen(attempt + 1), 600 * 2 ** attempt)
         return
       }
-      reconnecting.value = false
-      error.value = '订阅已断开，后台任务可能仍在运行。'
+      reconnectAttempt.value = 0
+      error.value = '连接已断开，任务可能仍在继续。'
       recovery.value = 'resume'
     }
   }
 
   function resume() {
     clearError()
-    void listen()
+    void listen(1)
   }
 
   async function open(session?: Selection) {
@@ -225,6 +233,6 @@ export function useConversation(agentId: string) {
     scope.abort()
     disconnect()
   })
-  return { selection, turns, last, busy, loading, stopping, reconnecting, error, recovery,
+  return { selection, turns, last, busy, loading, stopping, reconnectAttempt, error, recovery,
     input, open, send, stop, resume, clearError }
 }

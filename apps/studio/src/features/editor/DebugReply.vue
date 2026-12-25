@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Check, ChevronDown, Copy } from '@lucide/vue'
+import { Check, ChevronDown, Copy, CornerUpLeft, Unplug } from '@lucide/vue'
 import MarkdownIt from 'markdown-it'
 import type { Turn } from '@agent-studio/sdk/runtime'
 import AgentIcon from '../agents/AgentIcon.vue'
@@ -18,7 +18,10 @@ const props = defineProps<{
   result: Turn['result']
   steps?: Turn['steps']
   error: string
+  disconnected?: boolean
+  canRestore?: boolean
 }>()
+defineEmits<{ restore: [] }>()
 const { copy, feedback } = useCopy()
 // 模型输出作为不可信文本处理，不解析 HTML，也不自动加载外部图片。
 const md = new MarkdownIt({ html: false, breaks: true }).disable('image')
@@ -36,10 +39,16 @@ const usage = computed(() => props.result?.usage)
         {{ feedback }}<Check v-if="feedback === '已复制'" /><Copy v-else />
       </button>
     </header>
-    <RunTimeline v-if="steps?.length" :steps="steps" :active="phase === 'streaming'" />
-    <p v-else-if="phase === 'streaming' && !answer" class="pending" role="status"><i />正在等待首段回答…</p>
+    <RunTimeline v-if="steps?.length" :steps="steps" :phase="phase" :disconnected="disconnected" />
+    <p v-else-if="phase === 'streaming' && !answer && !disconnected" class="pending" role="status"><i />正在等待首段回答…</p>
     <div v-if="answer" class="reply" v-html="html"></div>
-    <p v-if="error" class="problem-text" role="alert">{{ error }}</p>
+    <div v-if="phase === 'interrupted'" class="interrupted" role="status">
+      <Unplug /><span>{{ error }}</span>
+      <button v-if="canRestore" type="button" title="填回输入框，不会自动发送" @click="$emit('restore')">
+        <CornerUpLeft />取回问题
+      </button>
+    </div>
+    <p v-else-if="error" class="problem-text" role="alert">{{ error }}</p>
     <p v-if="phase === 'stopped'" class="notice" role="status">已停止生成</p>
     <p v-if="phase === 'completed' && !result" class="notice">已完成 · {{ (elapsed / 1000).toFixed(2) }} s</p>
     <p v-if="result?.finish_reason === 'length'" class="notice">已达到输出上限，回答可能不完整。</p>
@@ -69,6 +78,11 @@ header .agent-icon { width: 26px; height: 26px; border-radius: 8px; flex: none }
 .copy:hover, summary:hover { color: var(--ink) }
 .copy .lucide, summary .lucide { width: 15px; height: 15px }
 .pending, .notice, .problem-text { margin-top: 12px; font-size: 13px }
+.interrupted { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--secondary) }
+.interrupted > .lucide { color: #a35815; width: 16px; flex: none }
+.interrupted button { color: var(--ink); font-weight: 550; padding: 6px; gap: 4px; border-radius: 8px; flex: none }
+.interrupted button:hover { background: #24223709 }
+.interrupted button .lucide { width: 14px; height: 14px }
 i { width: 6px; height: 6px; background: #30a371; border-radius: 50% }
 .pending i { background: #747caa; animation: breathe 1s alternate infinite }
 @keyframes breathe { to { opacity: .3 } }

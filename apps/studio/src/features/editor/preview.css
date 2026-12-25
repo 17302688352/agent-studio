@@ -10,6 +10,7 @@
 .preview-tabs button:hover { color: var(--ink) }
 .preview-tabs button[aria-pressed=true] { background: white; color: var(--ink); font-weight: 550; box-shadow: 0 1px 3px #1515200b }
 .preview-tabs .live-dot { width: 6px; height: 6px; border-radius: 50%; background: #30a371 }
+.preview-tabs .live-dot.disconnected { background: #bd843d }
 .playground { flex: 1; min-height: 0; display: flex; flex-direction: column }
 .reading { flex: 1; display: grid; place-items: center; color: var(--muted); font-size: 13px }
 .exchange + .exchange { margin-top: 32px }
@@ -17,6 +18,10 @@
 .conversation-error button { gap: 4px; color: var(--ink); white-space: nowrap }
 .conversation-error button:hover { text-decoration: underline }
 .conversation-error .lucide { width: 14px; height: 14px }
+.conversation-error.offline { color: var(--secondary); gap: 7px; line-height: 1.55 }
+.offline > .lucide, .connection .lucide { flex: none; color: #a35815; width: 15px; height: 15px }
+.offline button { flex: none; margin-left: auto; padding: 5px 0 5px 4px; font-weight: 550 }
+.connection { display: inline-flex; gap: 6px; align-items: center }
 .stage, .json { flex: 1; min-height: 0; overflow: auto }
 .stage { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 28px; isolation: isolate }
 .scene {

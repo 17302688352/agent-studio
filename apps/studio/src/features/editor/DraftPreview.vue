@@ -2,11 +2,11 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import {
   ArrowDown, ArrowUp, Braces, Check, Copy, MessageCircle, PenLine,
-  RotateCcw, Square,
+  RotateCcw, Square, WifiOff,
 } from '@lucide/vue'
 import type { Agent, Draft } from '@agent-studio/sdk/agents'
 import SessionPicker from './SessionPicker.vue'
-import { isActive, useConversation, type Message } from './useConversation'
+import { isActive, maxReconnects, useConversation, type Message } from './useConversation'
 import { coverFor } from '../agents/cover'
 import DebugReply from './DebugReply.vue'
 import { useCopy } from './useCopy'
@@ -27,7 +27,7 @@ const code = ref(false)
 const json = computed(() => JSON.stringify({ revision: props.agent.revision, draft: props.config }, null, 2))
 const { copy, feedback } = useCopy()
 const {
-  selection, turns, last, busy, loading, stopping, reconnecting, error, recovery,
+  selection, turns, last, busy, loading, stopping, reconnectAttempt, error, recovery,
   input: text, open, send, stop, resume, clearError,
 } = useConversation(props.agent.id)
 const input = ref<HTMLTextAreaElement>()
@@ -41,6 +41,7 @@ const fresh = computed(() => !!selection.value && (outdated.value || props.dirty
 const canSend = computed(() => !locked.value && !busy.value && !loading.value && configured.value &&
   recovery.value !== 'reload' && recovery.value !== 'sync' && count.value > 0 && count.value <= 2000)
 const follow = ref(true)
+const disconnected = computed(() => reconnectAttempt.value > 0 || recovery.value === 'resume' || recovery.value === 'reload')
 
 function trackScroll() {
   const el = history.value
@@ -115,7 +116,11 @@ function problem(turn: Message) {
       ? '本轮已达到总时限，执行已停止。请尝试将问题拆小。'
       : '模型请求超时，请重新提问。'
   }
-  if (turn.status === 'interrupted') return '服务中断，本轮未完成。'
+  if (turn.status === 'interrupted') {
+    if (turn.error_code === 'SERVER_RESTARTED') return '服务已重启，本轮未自动重试。'
+    if (turn.error_code === 'SERVER_SHUTDOWN') return '服务关闭时中断了本轮对话。'
+    return '本轮执行已中断。'
+  }
   if (turn.status !== 'failed') return ''
   if (turn.error_code === 'AGENT_REVISION_CONFLICT') return '草稿已更新，请同步配置后重试。'
   if (turn.error_code === 'MODEL_RATE_LIMITED') return '请求过于频繁，请稍后重试。'
@@ -132,7 +137,7 @@ function duration(turn: Message) {
   <section class="preview" aria-label="智能体调试">
     <header class="preview-tabs">
       <button :aria-pressed="!code" @click="code = false">
-        <MessageCircle />对话调试<i v-if="busy" class="live-dot" />
+        <MessageCircle />对话调试<i v-if="busy" class="live-dot" :class="{ disconnected }" />
       </button>
       <button :aria-pressed="code" @click="code = true"><Braces />草稿 JSON</button>
       <button v-if="code" class="push" aria-label="复制草稿 JSON" @click="copy(json)">
@@ -165,17 +170,20 @@ function duration(turn: Message) {
             :phase="isActive(turn) ? 'streaming' : turn.status === 'cancelled' ? 'stopped' : turn.status"
             :answer="turn.answer || ''" :elapsed="duration(turn)" :first-text="turn.firstText ?? null"
             :result="turn.result" :steps="turn.steps" :error="problem(turn)"
+            :disconnected="isActive(turn) && disconnected"
+            :can-restore="turn === last && !text && !locked" @restore="editQuestion(turn)"
           />
         </div>
       </div>
 
       <div class="compose-area">
         <button v-if="last && !follow" class="to-bottom" aria-label="回到最新内容" @click="toBottom"><ArrowDown /></button>
-        <div v-if="error" class="conversation-error" role="alert">
+        <div v-if="error" class="conversation-error" :class="{ offline: recovery === 'resume' }" role="alert">
+          <WifiOff v-if="recovery === 'resume'" />
           <span>{{ error }}</span>
           <button v-if="recovery === 'sync'" :disabled="locked" @click="sync"><RotateCcw />同步草稿</button>
           <button v-else-if="recovery === 'reload'" @click="choose(selection)">重新加载</button>
-          <button v-else-if="recovery === 'resume'" @click="resume">重新连接</button>
+          <button v-else-if="recovery === 'resume'" :disabled="stopping" @click="resume"><RotateCcw />重新连接</button>
           <button v-else-if="recovery === 'retry' && canSend" @click="submit">重试</button>
         </div>
         <div class="composer">
@@ -183,7 +191,12 @@ function duration(turn: Message) {
             :placeholder="busy ? '准备下一个问题…' : fresh ? '使用新配置开始对话…' : last ? '继续提问…' : '输入问题，测试智能体的回答…'"
             @keydown.enter="onEnter"></textarea>
           <div class="composer-tools">
-            <span v-if="busy" role="status">{{ stopping ? '正在停止…' : reconnecting ? '正在重新连接…' : recovery === 'resume' ? '订阅中断' : '正在生成…' }}</span>
+            <span v-if="busy" role="status" class="connection">
+              <template v-if="stopping">正在停止…</template>
+              <template v-else-if="reconnectAttempt"><WifiOff />正在重连 {{ reconnectAttempt }}/{{ maxReconnects }}</template>
+              <template v-else-if="disconnected">等待同步</template>
+              <template v-else>正在生成…</template>
+            </span>
             <span v-else-if="locked" role="status">{{ saving ? '保存中…' : '提交中…' }}</span>
             <button v-else-if="!configured" class="configure" @click="$emit('configure')">先完善草稿配置</button>
             <span v-else-if="fresh">发送时开启新对话</span>
@@ -200,6 +213,7 @@ function duration(turn: Message) {
         </div>
         <p class="compose-hint" :title="modelName">
           <template v-if="count > 2000">问题最多 2000 个字符</template>
+          <template v-else-if="busy && disconnected && recovery !== 'reload'">重连只补读本轮进度，不会重复发送问题</template>
           <template v-else-if="outdated">历史会话 r{{ selection?.agent_revision }} · 当前草稿 r{{ agent.revision }}</template>
           <template v-else>{{ modelName || '未选择模型' }} · 输出上限 {{ config.max_tokens || '—' }}</template>
         </p>
