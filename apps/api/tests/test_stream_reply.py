@@ -2,10 +2,12 @@ import asyncio
 import json
 from contextlib import aclosing
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import httpx2
 import pytest
 
+from agent_studio import tools
 from agent_studio.chat import ReplyDelta, ReplyDone, TokenUsage, stream_reply
 from agent_studio.config import ArkSettings
 from agent_studio.exceptions import (
@@ -16,6 +18,9 @@ from agent_studio.exceptions import (
     ModelUnavailableError,
     ModelUpstreamError,
 )
+from agent_studio.runtime.harness import ExecutionLimits, RunBudget
+from agent_studio.runtime.loop import run_agent_loop
+from agent_studio.runtime.tool_middleware import build_tool_audit, build_tool_policy
 
 pytestmark = pytest.mark.anyio
 
@@ -87,6 +92,52 @@ async def test_incremental_delivery_and_trailing_usage(upstream: AsyncMock):
     assert payload["stream"] is True
     assert payload["stream_options"]["include_usage"] is True
     assert payload["messages"][-1] == {"role": "user", "content": "问候"}
+
+
+# 保留 SDK 的流解析和第二次请求构造，只替换外部模型响应与 npm 网络调用。
+async def test_loop_returns_mixed_tool_results_in_order(upstream, monkeypatch):
+    allowed = frozenset({"get_npm_latest"})
+    lookup = AsyncMock(return_value={"version": "3.5.0"})
+    monkeypatch.setattr(tools, "get_npm_latest", lookup)
+    calls = [
+        {"index": 0, "id": "a", "function": {"name": "get_npm_latest", "arguments": '{"package":'}},
+        {"index": 1, "id": "b", "function": {"name": "get_github_release", "arguments": "{}"}},
+    ]
+
+    def response(*parts, prompt, completion):
+        usage = dict(prompt_tokens=prompt, completion_tokens=completion, total_tokens=prompt + completion)
+        return httpx2.Response(
+            200, headers={"Content-Type": "text/event-stream"},
+            stream=Body(*parts, chunk(usage=usage), b"data: [DONE]\n\n"),
+        )
+
+    upstream.side_effect = [
+        response(
+            chunk(tool_calls=calls),
+            chunk(tool_calls=[{"index": 0, "function": {"arguments": '"vue"}'}}]),
+            chunk(finish="tool_calls"), prompt=10, completion=4,
+        ),
+        response(chunk("已查询", finish="stop"), prompt=25, completion=3),
+    ]
+    budget = RunBudget(ExecutionLimits(max_iterations=2), started_at=asyncio.get_running_loop().time())
+    events = run_agent_loop(
+        "查询 Vue", registry=tools.build_tool_registry(allowed), model_id="test-model",
+        system_prompt="test", max_tokens=128, budget=budget,
+        tool_middlewares=(build_tool_audit(agent_id=uuid4(), turn_id=uuid4()), build_tool_policy(allowed)),
+    )
+    delta, done = [event async for event in events]
+    assert delta.content == "已查询"
+    assert done.usage == TokenUsage(prompt_tokens=35, completion_tokens=7, total_tokens=42)
+    assert budget.used_iterations == upstream.await_count == 2
+    lookup.assert_awaited_once()
+    assert lookup.await_args.args[0].package == "vue"
+    payload = json.loads(upstream.await_args.args[0].content)
+    assert [tool["function"]["name"] for tool in payload["tools"]] == ["get_npm_latest"]
+    assistant, npm, denied = payload["messages"][-3:]
+    assert [item["id"] for item in assistant["tool_calls"]] == ["a", "b"]
+    assert [npm["tool_call_id"], denied["tool_call_id"]] == ["a", "b"]
+    assert json.loads(npm["content"])["data"]["version"] == "3.5.0"
+    assert json.loads(denied["content"])["error"]["code"] == "TOOL_FORBIDDEN"
 
 
 async def test_length_and_no_usage(upstream: AsyncMock):
