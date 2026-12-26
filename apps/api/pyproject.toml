@@ -12,6 +12,7 @@ dependencies = [
     "openai>=3.74.1",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
+    "pyyaml>=6.0.5",
     "sqlalchemy[asyncio]>=2.0,<2.1",
     "uvicorn>=0.58.0",
 ]

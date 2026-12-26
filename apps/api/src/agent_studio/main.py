@@ -19,6 +19,7 @@ from agent_studio.models.router import router as models_router
 from agent_studio.runtime.router import router as runtime_router
 from agent_studio.runtime.service import interrupt_stale_turns
 from agent_studio.runtime.tasks import TurnTaskManager
+from agent_studio.skills.router import router as skills_router
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,7 @@ app = FastAPI(
 app.include_router(agents_router)
 app.include_router(models_router)
 app.include_router(runtime_router)
+app.include_router(skills_router)
 
 
 @app.exception_handler(ModelError)

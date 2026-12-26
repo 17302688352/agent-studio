@@ -1,6 +1,6 @@
 # D10 · Skill
 
-按[实战计划](../../agent-studio-v1-plan.md)为依赖升级助手建设可复用、可绑定、有版本的技能。10.1 已验收，当前在 10.2。
+按[实战计划](../../agent-studio-v1-plan.md)为依赖升级助手建设可复用、可绑定、有版本的技能。10.3-A 已验收，下一步为 10.3-B。
 
 | 步骤 | 交付与验收 | 预计 |
 | --- | --- | --- |
@@ -68,8 +68,94 @@
 
 已在 apps/api 执行 `uv add pyyaml`，锁定 PyYAML 6.0.5。依赖变更随 10.2 提交。后续实现按以下边界推进。
 
-1. **解析**　在 src/agent_studio/skills 下创建模块。schemas.py 使用 Pydantic 定义 SkillMetadata、SkillHeader、ParsedSkill。parser.py 的 parse_skill(directory: Path) 读取目录下的 SKILL.md，找到首行和下一行独立的三横线分隔符。只把头部交给 yaml.safe_load，再校验名称、描述、版本和目录一致性。保留正文内部 Markdown 格式及可能出现的其他分隔线。此时不加载清单内容。
+1. **解析**　在 src/agent_studio/skills 下创建模块。schemas.py 使用 Pydantic 定义 SkillMetadata、SkillHeader、ParsedSkill。parser.py 的 parse_skill(directory: Path) 读取目录下的 SKILL.md，找到首行和下一行独立的三横线分隔符。只把头部交给继承自 yaml.SafeLoader 的局部加载器，再校验名称、描述、版本和目录一致性。保留正文内部 Markdown 格式及可能出现的其他分隔线。此时不加载清单内容。
 2. **资源**　导入阶段只收录技能目录内 references 下的 Markdown 普通文件，排除符号链接和越界路径，键统一为 POSIX 相对路径。核对正文中的本地资源引用。读取时按资源清单精确命中，未登记的键拒绝。当前样本应生成一个含 references/checklist.md 的映射和一个空映射。
 3. **存储**　计划用 PostgreSQL 的 skill_versions 保存名称、版本、描述、正文、资源内容映射和创建时间。名称与版本组合唯一，重复导入拒绝覆盖。小型 Markdown 资源随版本写入 JSONB，目录查询只选元数据。先在事务外完成文件解析再短事务插入。10.3 再处理管理接口和绑定。
 
 **验收**　使用两个真实目录核对解析结果，另检查无效头部、缺失资源和非法路径。隔离库验证同版本重复写入被拒绝，导入新版本或修改来源后仍能按旧版本取回原正文与清单。渐进加载约束每次放入模型上下文的内容，导入时可提前解析并保存整包。
+
+### 10.2-A · 解析器验收
+
+在 apps/api 运行 `uv run --locked --offline python -u -`，以内联脚本调用 parse_skill。ParsedSkill 继承 SkillHeader，保留 `skill.metadata.version`，后续写入数据库时再映射到 version 列。升级审查与发布摘要版本均为 1.0.0，正文分别为 1351、972 字符，与源文件核对一致。升级审查只含清单链接，未加载 14 个检查项。
+
+20 个无效输入均抛出 ValueError，覆盖缺失文件、无效编码、分隔符、YAML 语法、头部类型、额外字段、非法名称和版本、空白正文等。修复后复验 CRLF、UTF-8 BOM、首行代码块缩进、Markdown 硬换行、正文分隔线及顶层和嵌套重复键。Windows 真实目录联接被拒绝。当前系统不允许创建文件符号链接，文件链接拒绝分支通过临时替换 is_symlink 返回值验证。临时目录已清理。
+
+### 10.2-B · 资源清单与引用
+
+手写 resources.py。导入来源是服务端已选定且导入期间不变的本地技能目录。使用 iterdir 逐层枚举 references，先检查链接和目录联接再下钻。解析真实路径后检查范围，资源键取相对技能根目录的 POSIX 路径。资源正文仅在导入时从磁盘读取，运行时只按版本和键查询快照。
+
+先支持当前样本使用的 Markdown 行内相对链接。发现本地引用缺失时拒绝导入。正文里没有链接的技能可没有 references 目录。外部网页链接不下载。当前阶段只生成内存映射，持久化和运行时授权在后续步骤验收。
+
+在 apps/api 用 `uv run --locked --offline python -u -` 读取真实技能和临时样本。发现头部继承的空白清理让清单末尾少了一个换行。对资源键和值单独关闭 strip_whitespace，移除 parser.py 中重复的 SkillPackage，补上空链接与反斜杠检查。
+
+- 真实升级清单按 UTF-8 解码、统一换行后逐字相等，889 字符共 14 项，发布摘要资源为空。绝对和相对目录加载一致，JSON 往返后内容一致。
+- 同名不同目录、中文目录、嵌套目录、BOM、首尾空白、重复引用均通过。修改临时源文件后，旧内存快照保持原样，重新加载才读到更改。
+- 16 个非法路径、两种缺失引用、普通文件冒充 references、非 Markdown 和无效编码均拒绝。用 PowerShell New-Item -ItemType Junction 构造技能根、references、嵌套子目录三处真实联接，均在读取资源前拒绝。创建文件符号链接受本机权限限制，使用临时替换 is_symlink 的方式覆盖文件链接分支。临时资源已清理。
+
+### 10.2-C · 技能版本快照（已验收）
+
+在 skills/models.py 建 SkillVersion，技能版本使用 UUID 主键。名称和版本的联合唯一约束命名为 uq_skill_versions_name_version。将 package.metadata.version 写入 version 列，正文和 JSONB 资源一起插入。已有版本不能覆盖，启停和绑定单独管理。
+
+在 skills/service.py 接收已校验的 SkillPackage，使用 PostgreSQL 方言 insert、on_conflict_do_nothing 和 returning。写入冲突转换成领域异常。按名称和精确版本读取固定行，后续运行不再查导入目录。文件读取放在数据库事务之前。
+
+[迁移 f1edd013a1d3](../../apps/api/migrations/versions/f1edd013a1d3_create_skill_versions.py) 从 5e4189ffc3a1 仅新增 skill_versions。在 apps/api 生成迁移，审查后依次升级隔离库和开发库。两次 check 均无差异。未对已导入快照的开发库执行降级，降级会删表。
+
+```powershell
+uv run --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio_migrations revision --autogenerate -m "create skill versions"
+uv run --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio_migrations upgrade f1edd013a1d3
+uv run --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio_migrations check
+uv run --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio upgrade f1edd013a1d3
+uv run --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio check
+```
+
+沿用现有角色分工，单独在开发库由 studio_admin 执行以下授权。部署到新环境时按实际应用账号配置。表所有者仍能维护数据。
+
+```sql
+GRANT SELECT ON TABLE public.skill_versions TO studio_app;
+GRANT INSERT (name, version, description, instructions, resources)
+    ON TABLE public.skill_versions TO studio_app;
+```
+
+**隔离实验**　在 apps/api 用 `uv run --locked --offline --env-file ../../infra/.env python -u -` 连接 agent_studio_migrations。临时名称的 8 个导入请求使用同一个版本号、不同的正文与清单标记，分别持有独立 AsyncSession。持有 SHARE 表锁直到 pg_locks 观察到 8 个后端都在等待写入，再放行。仅 1 个插入成功，7 个得到 SkillVersionConflictError。胜方正文和清单与同一份输入一致。更换内容重复提交也被拒绝。导入 1.1.0 后修改内存资源，再用新会话读取两个版本，内容分别匹配，查错名称或版本返回 None。按本次临时名称清理，隔离库技能行数和连接池借出数均归零。
+
+**开发库**　在 apps/api 用 `uv run --locked --offline python -u -` 调用 load_skill_package 和 create_skill_version，通过应用引擎以 studio_app 导入两个版本。各重复一次都得到领域冲突，重新查询 ID、时间、描述、正文与 JSONB 资源一致。升级审查正文 1351 字符，清单 889 字符、14 项，发布摘要正文 972 字符、资源为空。表中仅保留这两条 1.0.0 记录。UPDATE、DELETE 和指定 id、created_at 的零行写入探针均返回 SQLSTATE 42501，TRUNCATE 权限检查为 false。原 6 个 Agent、6 个会话、11 轮、1717 条事件数量不变。
+
+**面试追问**　唯一约束能单独保证旧版本不变吗？它阻止同名同版本出现两行。冲突时跳过写入，业务层用 RETURNING 的空结果抛出冲突，应用账号同时缺少修改和删除权限。新版本新增一行并获得独立 UUID，已绑定的旧版本仍按原 ID 读取。
+
+## 10.3 · 版本管理与 Agent 绑定
+
+1. GET /api/skills/versions 返回分页摘要，按 created_at 和 id 倒序，每条记录代表一个版本。SQL 只选 id、name、version、description、created_at。GET /api/skills/versions/{version_id} 按 UUID 返回详情，额外包含 instructions、resources，找不到返回 404。
+2. 建立受控导入入口，重名同版本映射 409。启停状态单独保存，不改快照内容。预览时提示工具依赖缺口，仍由服务端权限策略决定实际可执行的工具。
+3. AgentDraft 增加 skills，每项只存 version_id 和 preload，默认空列表兼容旧草稿。保存草稿时在现有事务内批量解析版本，禁止重复 ID、同名多版本、缺失和停用版本，继续复用 revision 防止并发覆盖。Runtime 按版本装配与授权留到 10.4。
+
+### 10.3-A · 列表与详情实测
+
+在 apps/api 用 `uv run --locked --offline python -u -` 请求运行中的 127.0.0.1:8200。原实现接受极大页码，page=9223372036854775807 且 page_size=100 时偏移超出 asyncpg 的 int64 范围，返回 500。计数后对越界页提前返回空列表，保留原页码、总数和页大小。详情的 404 在契约中增加 SkillError，SDK 可以读取 detail。
+
+- 修复后共 22 次 HTTP 请求。默认列表、每页一项的前两页、每页 100 项、3 个越界页和两份详情均为 200。11 组非法查询参数和非法 UUID 返回 422，不存在的合法 UUID 返回 404。两份详情的正文、描述、版本与资源逐项匹配本地技能包，清单 889 字符、14 项。
+- 另在临时 Python 进程使用真实 FastAPI 路由和开发库 studio_app，通过 SQLAlchemy before_cursor_execute 记录实际发出的 SQL。未进入清理任务的 lifespan。正常列表两条 SQL，详情一条按 UUID 的 SELECT，越界只计数，非法参数零查询，结束时借出连接为 0。
+
+```sql
+SELECT count(*) AS count_1 FROM skill_versions;
+SELECT skill_versions.id, skill_versions.name, skill_versions.version,
+       skill_versions.description, skill_versions.created_at
+FROM skill_versions
+ORDER BY skill_versions.created_at DESC, skill_versions.id DESC
+LIMIT $1::INTEGER OFFSET $2::INTEGER;
+```
+
+第 2 页、每页 1 条的绑定参数为 (1, 1)。多列结果通过 mappings 保留字段名。仅在响应模型中删字段无法减少从数据库传输的数据量，投影需要放在 SELECT 中。
+
+根目录已执行 `pnpm api:generate`、`pnpm api:check` 和 `pnpm --dir apps/studio run typecheck`，均通过。运行中 /openapi.json 与导出文件解析后相等。
+
+### 10.3-B · 受控导入、启停和依赖（待手写）
+
+建议把可变启停状态与不可变内容分离。新增 skill_version_policies 表，version_id 是指向 skill_versions.id 的主键兼外键。导入时由管理者声明 required_tools 和 optional_tools，使用两列 JSONB 字符串列表，仅 enabled 允许更新。导入声明只表达依赖，不能扩大工具授权。两个已有 1.0.0 版本迁移时按已审查的流程补齐策略，两项查询工具均为可选，有证据缺口时沿用技能指令。
+
+| 接口 | 行为 |
+| --- | --- |
+| POST /api/skills/versions/import | 接收受限目录名与依赖声明，服务端从 API_DIR / skills 读取。事务前完成解析，在同一个事务写版本和策略。成功 201，重复 409，非法输入 422 |
+| PUT /api/skills/versions/{version_id}/enabled | 接受明确的 enabled 布尔值，重复请求结果一致。列表和预览仍可查看停用版本 |
+| GET /api/skills/versions/{version_id}/dependencies?agent_id=… | 校验目标 Agent，按实际注册与授权计算缺少的必需、可选工具。停用或缺必需工具不可绑定，可选缺口只提示 |
+
+下一步由学习者编写模型和接口，助手负责迁移、应用账号列级授权、真实写入与回滚验收。10.3-C 保存草稿时复用同一套依赖判断，10.4 在运行时复查。

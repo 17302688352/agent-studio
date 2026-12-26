@@ -10,6 +10,7 @@ from alembic import context
 from agent_studio.database import Base, build_database_url
 from agent_studio.agents.models import Agent
 from agent_studio.runtime.models import ConversationSession, Turn
+from agent_studio.skills.models import SkillVersion
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
