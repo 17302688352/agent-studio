@@ -1,6 +1,6 @@
 # D10 · Skill
 
-按[实战计划](../../agent-studio-v1-plan.md)为依赖升级助手建设可复用、可绑定、有版本的技能。10.3-A 已验收，下一步为 10.3-B。
+按[实战计划](../../agent-studio-v1-plan.md)为依赖升级助手建设可复用、可绑定、有版本的技能。10.3-B 已验收，下一步为 10.3-C。
 
 | 步骤 | 交付与验收 | 预计 |
 | --- | --- | --- |
@@ -148,7 +148,7 @@ LIMIT $1::INTEGER OFFSET $2::INTEGER;
 
 根目录已执行 `pnpm api:generate`、`pnpm api:check` 和 `pnpm --dir apps/studio run typecheck`，均通过。运行中 /openapi.json 与导出文件解析后相等。
 
-### 10.3-B · 受控导入、启停和依赖（待手写）
+### 10.3-B · 受控导入、启停和依赖（已验收）
 
 建议把可变启停状态与不可变内容分离。新增 skill_version_policies 表，version_id 是指向 skill_versions.id 的主键兼外键。导入时由管理者声明 required_tools 和 optional_tools，使用两列 JSONB 字符串列表，仅 enabled 允许更新。导入声明只表达依赖，不能扩大工具授权。两个已有 1.0.0 版本迁移时按已审查的流程补齐策略，两项查询工具均为可选，有证据缺口时沿用技能指令。
 
@@ -158,4 +158,32 @@ LIMIT $1::INTEGER OFFSET $2::INTEGER;
 | PUT /api/skills/versions/{version_id}/enabled | 接受明确的 enabled 布尔值，重复请求结果一致。列表和预览仍可查看停用版本 |
 | GET /api/skills/versions/{version_id}/dependencies?agent_id=… | 校验目标 Agent，按实际注册与授权计算缺少的必需、可选工具。停用或缺必需工具不可绑定，可选缺口只提示 |
 
-下一步由学习者编写模型和接口，助手负责迁移、应用账号列级授权、真实写入与回滚验收。10.3-C 保存草稿时复用同一套依赖判断，10.4 在运行时复查。
+**维护流程**　在 API 部署环境的 `apps/api/skills/<name>/` 下维护 SKILL.md 和 references。导入请求提交目录名和两组依赖。服务端在事务外读本地文件并校验，随后在同一事务写入版本和策略。列表、详情、启停和依赖检查读取数据库，依赖检查还读取服务端的工具授权。更新时递增 metadata.version，导入新版本，再显式切换绑定。同名同版本返回 409，修改源文件不会修改快照。
+
+在 apps/api 复用[已有迁移](../../apps/api/migrations/versions/7af8439c216b_create_skill_version_policies.py)。两库 check 无差异。开发库两个 1.0.0 快照内容、ID 和时间保持不变，两项查询工具均为可选。隔离库临时旧版本回填两组空列表。
+
+```powershell
+uv run --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio_migrations upgrade 7af8439c216b
+uv run --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio_migrations check
+uv run --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio upgrade 7af8439c216b
+uv run --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio check
+```
+
+开发库由 studio_admin 单独授权，部署时按应用角色执行。
+
+```sql
+GRANT SELECT ON TABLE public.skill_version_policies TO studio_app;
+GRANT INSERT (version_id, required_tools, optional_tools) ON TABLE public.skill_version_policies TO studio_app;
+GRANT UPDATE (enabled) ON TABLE public.skill_version_policies TO studio_app;
+```
+
+在 apps/api 用 `uv run --locked --offline python -u -` 做一次性验收，隔离库额外传入 `--env-file ../../infra/.env`。未调用方舟。
+
+- 隔离库 ASGI 请求导入两份真实技能。第二次 INSERT 故意替换策略外键，数据库返回 23503，重新查询只有历史版本。用正确外键重试可成功导入。发布摘要 5 路并发得到 1 个 201、4 个 409。重复启停通过。缺必需工具或停用时不可用，只缺可选工具允许使用。临时记录已清理。
+- 8200 端口真实 HTTP 共 32 次请求，9 个 200、17 个 422、4 个 404 和 2 个 409。重复导入不改依赖。归档和不存在的 Agent 返回 404，非法目录名、重复或空白工具名、跨列表冲突、非布尔值均被拒绝。当前调试 Agent 只缺 GitHub，普通 Agent 两项都缺。
+- 以 studio_app 在外层回滚事务内从临时目录导入 1.0.1。改坏源文件并移除清单，详情仍返回原快照，再导入返回 422。单独停用不影响 1.0.0。5 个越权探针均返回 42501，TRUNCATE 权限为 false。开发库最终仍为两个 1.0.0 和两条已启用策略。
+- 受控模型输出和隔离库验证指定 Agent 的空白名单仍保留 Loop 决策时间线，普通 Agent 沿用单轮分支。根目录 pnpm api:generate、pnpm api:check 和 pnpm --dir apps/studio run typecheck 均通过，运行中的 OpenAPI 与导出文件一致。
+
+### 10.3-C · 草稿技能绑定（待手写）
+
+AgentDraft.skills 只存 version_id 与 preload，旧草稿默认空列表。请求层拒绝重复 UUID，保存事务内一次联查版本与策略，拒绝缺失、停用、同名多版本及缺必需工具。按固定顺序锁定策略行，保留现有 revision 条件更新。批量逻辑放在 skills/bindings.py，避免 agents.service 和 skills.service 循环导入。10.4 复查运行时权限并注入正文。

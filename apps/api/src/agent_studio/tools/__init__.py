@@ -1,3 +1,6 @@
+from uuid import UUID
+
+from agent_studio.config import RuntimeSettings
 from agent_studio.tools.dependencies import (
     GithubReleaseArgs,
     NpmLatestArgs,
@@ -5,10 +8,18 @@ from agent_studio.tools.dependencies import (
     get_npm_latest,
 )
 
-from agent_studio.tools.registry import (
-    ToolRegistry,
-    ToolSpec,
-)
+from agent_studio.tools.registry import ToolRegistry, ToolSpec
+
+
+# 依赖检查与执行共用同一份授权规则，技能声明不能给 Agent 增加权限。
+def get_available_tools(
+    agent_id: UUID, *, settings: RuntimeSettings | None = None,
+) -> frozenset[str]:
+    if settings is None:
+        settings = RuntimeSettings()
+    if settings.tool_agent_id != str(agent_id):
+        return frozenset()
+    return settings.allowed_tools
 
 
 # 日志和调试事件只展示服务端已知的工具名，避免直接透出模型生成的字符串。

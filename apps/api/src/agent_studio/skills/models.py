@@ -2,7 +2,9 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
+    ForeignKey,
     String,
     Text,
     UniqueConstraint,
@@ -36,3 +38,20 @@ class SkillVersion(Base):
         DateTime(timezone=True),
         server_default=func.now(),
     )
+
+
+# 版本主键同时作为外键，启停只修改策略，保留原始内容快照。
+class SkillVersionPolicy(Base):
+    __tablename__ = "skill_version_policies"
+
+    version_id: Mapped[UUID] = mapped_column(
+        ForeignKey("skill_versions.id"),
+        primary_key=True,
+    )
+    enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=text("true"),
+    )
+    required_tools: Mapped[list[str]] = mapped_column(JSONB)
+    optional_tools: Mapped[list[str]] = mapped_column(JSONB)

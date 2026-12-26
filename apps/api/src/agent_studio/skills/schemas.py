@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 SKILL_NAME_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
 SKILL_VERSION_PATTERN = r"^[0-9]+\.[0-9]+\.[0-9]+$"
@@ -54,6 +54,7 @@ class SkillVersionSummary(BaseModel):
     version: str
     description: str
     created_at: datetime
+    enabled: bool
 
 
 class SkillVersionDetail(SkillVersionSummary):
@@ -70,3 +71,55 @@ class SkillVersionPage(BaseModel):
 
 class SkillError(BaseModel):
     detail: str
+
+
+class SkillVersionImport(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+    )
+
+    name: str = Field(
+        min_length=1,
+        max_length=64,
+        pattern=SKILL_NAME_PATTERN,
+    )
+
+    required_tools: list[str] = Field(default_factory=list)
+    optional_tools: list[str] = Field(default_factory=list)
+
+    # 清理空白后检查两组依赖，拒绝组内重复或同时标为必需和可选的工具。
+    @model_validator(mode="after")
+    def validate_tools(self) -> "SkillVersionImport":
+        tools = self.required_tools + self.optional_tools
+        if any(not tool for tool in tools):
+            raise ValueError("工具名称不能为空")
+        if len(tools) != len(set(tools)):
+            raise ValueError("工具名称不能重复，也不能同时属于必需和可选依赖")
+        return self
+
+
+class SkillVersionSetEnabled(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = Field(strict=True)
+
+
+class SkillVersionPolicyRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    version_id: UUID
+    enabled: bool
+    required_tools: list[str]
+    optional_tools: list[str]
+
+
+class SkillDependencyCheck(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version_id: UUID
+    agent_id: UUID
+    enabled: bool
+    available: bool
+    missing_required_tools: list[str]
+    missing_optional_tools: list[str]

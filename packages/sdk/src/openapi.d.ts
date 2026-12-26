@@ -264,6 +264,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/skills/versions/{version_id}/dependencies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 检查技能版本依赖 */
+        get: operations["check_skill_dependencies_endpoint_api_skills_versions__version_id__dependencies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/skills/versions/{version_id}/enabled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 设置技能版本启用状态 */
+        put: operations["set_skill_version_enabled_endpoint_api_skills_versions__version_id__enabled_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/skills/versions/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 导入技能版本 */
+        post: operations["import_skill_version_endpoint_api_skills_versions_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -565,6 +616,27 @@ export interface components {
             /** Title */
             title: string | null;
         };
+        /** SkillDependencyCheck */
+        SkillDependencyCheck: {
+            /**
+             * Agent Id
+             * Format: uuid
+             */
+            agent_id: string;
+            /** Available */
+            available: boolean;
+            /** Enabled */
+            enabled: boolean;
+            /** Missing Optional Tools */
+            missing_optional_tools: string[];
+            /** Missing Required Tools */
+            missing_required_tools: string[];
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
+        };
         /** SkillError */
         SkillError: {
             /** Detail */
@@ -579,6 +651,8 @@ export interface components {
             created_at: string;
             /** Description */
             description: string;
+            /** Enabled */
+            enabled: boolean;
             /**
              * Id
              * Format: uuid
@@ -595,6 +669,15 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** SkillVersionImport */
+        SkillVersionImport: {
+            /** Name */
+            name: string;
+            /** Optional Tools */
+            optional_tools?: string[];
+            /** Required Tools */
+            required_tools?: string[];
+        };
         /** SkillVersionPage */
         SkillVersionPage: {
             /** Items */
@@ -606,6 +689,25 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** SkillVersionPolicyRead */
+        SkillVersionPolicyRead: {
+            /** Enabled */
+            enabled: boolean;
+            /** Optional Tools */
+            optional_tools: string[];
+            /** Required Tools */
+            required_tools: string[];
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
+        };
+        /** SkillVersionSetEnabled */
+        SkillVersionSetEnabled: {
+            /** Enabled */
+            enabled: boolean;
+        };
         /** SkillVersionSummary */
         SkillVersionSummary: {
             /**
@@ -615,6 +717,8 @@ export interface components {
             created_at: string;
             /** Description */
             description: string;
+            /** Enabled */
+            enabled: boolean;
             /**
              * Id
              * Format: uuid
@@ -1596,6 +1700,134 @@ export interface operations {
             };
             /** @description 技能版本不存在 */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_skill_dependencies_endpoint_api_skills_versions__version_id__dependencies_get: {
+        parameters: {
+            query: {
+                agent_id: string;
+            };
+            header?: never;
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillDependencyCheck"];
+                };
+            };
+            /** @description 技能版本或 Agent 不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_skill_version_enabled_endpoint_api_skills_versions__version_id__enabled_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillVersionSetEnabled"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillVersionPolicyRead"];
+                };
+            };
+            /** @description 技能版本不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_skill_version_endpoint_api_skills_versions_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillVersionImport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillVersionDetail"];
+                };
+            };
+            /** @description 技能版本已存在 */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

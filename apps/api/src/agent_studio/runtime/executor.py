@@ -34,7 +34,7 @@ from agent_studio.runtime.tool_middleware import (
     build_tool_audit,
     build_tool_policy,
 )
-from agent_studio.tools import build_tool_registry
+from agent_studio.tools import build_tool_registry, get_available_tools
 
 logger = logging.getLogger(__name__)
 
@@ -114,11 +114,10 @@ async def execute_turn(
                         if step.state in ("tools", "limit"):
                             parts.clear()
 
-                    # 一轮只读一次配置，工具发现与执行放行使用同一份权限。
+                    # 空白名单只关闭工具，指定的调试 Agent 仍保留 Loop 决策时间线。
                     settings = RuntimeSettings()
                     if str(agent_id) == settings.tool_agent_id:
-                        allowed_tools = settings.allowed_tools
-
+                        allowed_tools = get_available_tools(agent_id, settings=settings)
                         # 审计放在策略外层，拒绝和异常也会经过审计收尾。
                         tool_middlewares = (
                             build_tool_audit(

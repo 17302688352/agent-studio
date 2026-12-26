@@ -2,11 +2,29 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.exceptions import RequestValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent_studio.agents.service import AgentNotFoundError
 from agent_studio.database import get_session
-from agent_studio.skills.schemas import SkillError, SkillVersionDetail, SkillVersionPage
-from agent_studio.skills.service import get_skill_version_by_id, list_skill_versions
+from agent_studio.skills.schemas import (
+    SkillDependencyCheck,
+    SkillError,
+    SkillVersionDetail,
+    SkillVersionImport,
+    SkillVersionPage,
+    SkillVersionPolicyRead,
+    SkillVersionSetEnabled,
+)
+from agent_studio.skills.service import (
+    SkillPackageImportError,
+    SkillVersionConflictError,
+    check_skill_dependencies,
+    get_skill_version_by_id,
+    import_skill_version,
+    list_skill_versions,
+    set_skill_version_enabled,
+)
 
 
 router = APIRouter(
@@ -45,3 +63,78 @@ async def get_skill_version_endpoint(
             detail="技能版本不存在",
         )
     return skill_version
+
+
+@router.post(
+    "/versions/import",
+    response_model=SkillVersionDetail,
+    status_code=status.HTTP_201_CREATED,
+    summary="导入技能版本",
+    responses={
+        409: {"model": SkillError, "description": "技能版本已存在"},
+    },
+)
+async def import_skill_version_endpoint(
+    body: SkillVersionImport,
+    session: AsyncSession = Depends(get_session),
+) -> SkillVersionDetail:
+    try:
+        return await import_skill_version(session, body)
+    except SkillVersionConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except SkillPackageImportError as exc:
+        # 与请求体校验共用同一份 422 契约，不暴露服务端文件路径。
+        raise RequestValidationError(
+            [{"type": "value_error", "loc": ("body", "name"), "msg": str(exc)}]
+        ) from exc
+
+
+@router.put(
+    "/versions/{version_id}/enabled",
+    response_model=SkillVersionPolicyRead,
+    summary="设置技能版本启用状态",
+    responses={404: {"model": SkillError, "description": "技能版本不存在"}},
+)
+async def set_skill_version_enabled_endpoint(
+    version_id: UUID,
+    body: SkillVersionSetEnabled,
+    session: AsyncSession = Depends(get_session),
+) -> SkillVersionPolicyRead:
+    policy = await set_skill_version_enabled(session, version_id, body.enabled)
+    if policy is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="技能版本不存在",
+        )
+    return policy
+
+
+@router.get(
+    "/versions/{version_id}/dependencies",
+    response_model=SkillDependencyCheck,
+    summary="检查技能版本依赖",
+    responses={
+        404: {"model": SkillError, "description": "技能版本或 Agent 不存在"}
+    },
+)
+async def check_skill_dependencies_endpoint(
+    version_id: UUID,
+    agent_id: UUID,
+    session: AsyncSession = Depends(get_session),
+) -> SkillDependencyCheck:
+    try:
+        result = await check_skill_dependencies(session, version_id, agent_id)
+    except AgentNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="技能版本不存在",
+        )
+    return result

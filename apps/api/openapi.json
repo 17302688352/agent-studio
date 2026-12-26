@@ -743,6 +743,53 @@
         "title": "SessionSummary",
         "type": "object"
       },
+      "SkillDependencyCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "format": "uuid",
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "missing_optional_tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Optional Tools",
+            "type": "array"
+          },
+          "missing_required_tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Required Tools",
+            "type": "array"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_id",
+          "agent_id",
+          "enabled",
+          "available",
+          "missing_required_tools",
+          "missing_optional_tools"
+        ],
+        "title": "SkillDependencyCheck",
+        "type": "object"
+      },
       "SkillError": {
         "properties": {
           "detail": {
@@ -766,6 +813,10 @@
           "description": {
             "title": "Description",
             "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -798,10 +849,42 @@
           "version",
           "description",
           "created_at",
+          "enabled",
           "instructions",
           "resources"
         ],
         "title": "SkillVersionDetail",
+        "type": "object"
+      },
+      "SkillVersionImport": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            "title": "Name",
+            "type": "string"
+          },
+          "optional_tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Optional Tools",
+            "type": "array"
+          },
+          "required_tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Required Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SkillVersionImport",
         "type": "object"
       },
       "SkillVersionPage": {
@@ -839,6 +922,55 @@
         "title": "SkillVersionPage",
         "type": "object"
       },
+      "SkillVersionPolicyRead": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "optional_tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Optional Tools",
+            "type": "array"
+          },
+          "required_tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Required Tools",
+            "type": "array"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_id",
+          "enabled",
+          "required_tools",
+          "optional_tools"
+        ],
+        "title": "SkillVersionPolicyRead",
+        "type": "object"
+      },
+      "SkillVersionSetEnabled": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "SkillVersionSetEnabled",
+        "type": "object"
+      },
       "SkillVersionSummary": {
         "properties": {
           "created_at": {
@@ -849,6 +981,10 @@
           "description": {
             "title": "Description",
             "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -869,7 +1005,8 @@
           "name",
           "version",
           "description",
-          "created_at"
+          "created_at",
+          "enabled"
         ],
         "title": "SkillVersionSummary",
         "type": "object"
@@ -2400,6 +2537,57 @@
         ]
       }
     },
+    "/api/skills/versions/import": {
+      "post": {
+        "operationId": "import_skill_version_endpoint_api_skills_versions_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillVersionImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillVersionDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "技能版本已存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "导入技能版本",
+        "tags": [
+          "Skills"
+        ]
+      }
+    },
     "/api/skills/versions/{version_id}": {
       "get": {
         "operationId": "get_skill_version_endpoint_api_skills_versions__version_id__get",
@@ -2448,6 +2636,132 @@
           }
         },
         "summary": "获取技能版本详情",
+        "tags": [
+          "Skills"
+        ]
+      }
+    },
+    "/api/skills/versions/{version_id}/dependencies": {
+      "get": {
+        "operationId": "check_skill_dependencies_endpoint_api_skills_versions__version_id__dependencies_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDependencyCheck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "技能版本或 Agent 不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "检查技能版本依赖",
+        "tags": [
+          "Skills"
+        ]
+      }
+    },
+    "/api/skills/versions/{version_id}/enabled": {
+      "put": {
+        "operationId": "set_skill_version_enabled_endpoint_api_skills_versions__version_id__enabled_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillVersionSetEnabled"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillVersionPolicyRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "技能版本不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "设置技能版本启用状态",
         "tags": [
           "Skills"
         ]

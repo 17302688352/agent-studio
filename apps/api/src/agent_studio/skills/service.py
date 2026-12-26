@@ -1,27 +1,57 @@
+import asyncio
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_studio.skills.models import SkillVersion
+from agent_studio.agents.models import Agent
+from agent_studio.agents.service import AgentNotFoundError
+from agent_studio.config import API_DIR
+from agent_studio.skills.models import SkillVersion, SkillVersionPolicy
+from agent_studio.skills.resources import load_skill_package
 from agent_studio.skills.schemas import (
+    SkillDependencyCheck,
     SkillPackage,
     SkillVersionDetail,
+    SkillVersionImport,
     SkillVersionPage,
+    SkillVersionPolicyRead,
     SkillVersionSummary,
 )
+from agent_studio.tools import get_available_tools
 
 
 class SkillVersionConflictError(Exception):
     """相同名称和版本的技能已经存在。"""
 
 
-# 只接收已校验的完整技能包，文件读取放在事务外。
+class SkillPackageImportError(Exception):
+    """技能目录不存在或技能包内容无效。"""
+
+
+# 预览时合并不可变的版本内容与当前启用状态，停用后仍可查看原文。
+def _version_detail(version: SkillVersion, enabled: bool) -> SkillVersionDetail:
+    return SkillVersionDetail(
+        id=version.id,
+        name=version.name,
+        version=version.version,
+        description=version.description,
+        instructions=version.instructions,
+        resources=version.resources,
+        created_at=version.created_at,
+        enabled=enabled,
+    )
+
+
+# 版本和策略在同一事务内写入，任意一步失败都会回滚。
 async def create_skill_version(
     session: AsyncSession,
     package: SkillPackage,
-) -> SkillVersion:
+    *,
+    required_tools: list[str],
+    optional_tools: list[str],
+) -> SkillVersionDetail:
     async with session.begin():
         # 联合唯一约束裁决并发导入，冲突时不覆盖旧快照，也不会返回新行。
         stmt = (
@@ -45,7 +75,15 @@ async def create_skill_version(
                 f"技能 {package.name} 的版本 {package.metadata.version} 已存在"
             )
 
-    return skill_version
+        policy = SkillVersionPolicy(
+            version_id=skill_version.id,
+            required_tools=required_tools,
+            optional_tools=optional_tools,
+        )
+        session.add(policy)
+        # PostgreSQL 通过 RETURNING 带回默认启用状态，无需提交后再查两次。
+        await session.flush()
+        return _version_detail(skill_version, policy.enabled)
 
 
 # 按名称和精确版本读取快照，找不到时不回退到其他版本。
@@ -64,7 +102,7 @@ async def get_skill_version(
         return result.scalar_one_or_none()
 
 
-# 列表只查摘要列，避免每次翻页都传输正文和 JSONB 资源。
+# 计数与分页使用相同的策略关联条件，列表不读取正文和 JSONB 资源。
 async def list_skill_versions(
     session: AsyncSession,
     *,
@@ -76,7 +114,15 @@ async def list_skill_versions(
 
     offset = (page - 1) * page_size
     async with session.begin():
-        total = await session.scalar(select(func.count()).select_from(SkillVersion)) or 0
+        total_stmt = (
+            select(func.count())
+            .select_from(SkillVersion)
+            .join(
+                SkillVersionPolicy,
+                SkillVersionPolicy.version_id == SkillVersion.id,
+            )
+        )
+        total = await session.scalar(total_stmt) or 0
         # 越界页直接返回，避免将超大偏移量传给 PostgreSQL。
         if offset >= total:
             return SkillVersionPage(items=[], total=total, page=page, page_size=page_size)
@@ -88,6 +134,11 @@ async def list_skill_versions(
                 SkillVersion.version,
                 SkillVersion.description,
                 SkillVersion.created_at,
+                SkillVersionPolicy.enabled,
+            )
+            .join(
+                SkillVersionPolicy,
+                SkillVersionPolicy.version_id == SkillVersion.id,
             )
             # 创建时间相同时用唯一 ID 确定顺序。
             .order_by(SkillVersion.created_at.desc(), SkillVersion.id.desc())
@@ -108,8 +159,93 @@ async def get_skill_version_by_id(
     version_id: UUID,
 ) -> SkillVersionDetail | None:
     async with session.begin():
-        skill_version = await session.get(SkillVersion, version_id)
-        if skill_version is None:
+        stmt = (
+            select(SkillVersion, SkillVersionPolicy.enabled)
+            .join(
+                SkillVersionPolicy,
+                SkillVersionPolicy.version_id == SkillVersion.id,
+            )
+            .where(SkillVersion.id == version_id)
+        )
+        result = await session.execute(stmt)
+        row = result.one_or_none()
+        if row is None:
             return None
 
-        return SkillVersionDetail.model_validate(skill_version)
+        skill_version, enabled = row
+        return _version_detail(skill_version, enabled)
+
+
+# 在事务外读取、校验本地技能包，避免文件 I/O 占用数据库连接。
+async def import_skill_version(
+    session: AsyncSession,
+    data: SkillVersionImport,
+) -> SkillVersionDetail:
+    # 请求只提供已校验的目录名，导入根目录由服务器决定。
+    skill_directory = API_DIR / "skills" / data.name
+    try:
+        package = await asyncio.to_thread(load_skill_package, skill_directory)
+    except (OSError, ValueError) as exc:
+        raise SkillPackageImportError("技能目录不存在或技能包内容无效") from exc
+
+    return await create_skill_version(
+        session,
+        package,
+        required_tools=data.required_tools,
+        optional_tools=data.optional_tools,
+    )
+
+
+# 只更新启用状态，重复设置同一值也会返回当前策略。
+async def set_skill_version_enabled(
+    session: AsyncSession,
+    version_id: UUID,
+    enabled: bool,
+) -> SkillVersionPolicyRead | None:
+    stmt = (
+        update(SkillVersionPolicy)
+        .where(SkillVersionPolicy.version_id == version_id)
+        .values(enabled=enabled)
+        .returning(SkillVersionPolicy)
+    )
+    async with session.begin():
+        policy = await session.scalar(stmt)
+        return SkillVersionPolicyRead.model_validate(policy) if policy else None
+
+
+# 必需工具缺失阻止使用，可选工具缺失只提示调用方。
+async def check_skill_dependencies(
+    session: AsyncSession,
+    version_id: UUID,
+    agent_id: UUID,
+) -> SkillDependencyCheck | None:
+    async with session.begin():
+        policy = await session.get(SkillVersionPolicy, version_id)
+        if policy is None:
+            return None
+
+        active_agent_id = await session.scalar(
+            select(Agent.id).where(
+                Agent.id == agent_id,
+                Agent.archived_at.is_(None),
+            )
+        )
+        if active_agent_id is None:
+            raise AgentNotFoundError("Agent 不存在或已归档")
+        enabled = policy.enabled
+        required = set(policy.required_tools)
+        optional = set(policy.optional_tools)
+
+    # 结束读事务后再取运行配置，避免读取环境文件时持有数据库连接。
+    available_tools = get_available_tools(agent_id)
+    missing_required = required - available_tools
+    missing_optional = optional - available_tools
+
+    return SkillDependencyCheck(
+        version_id=version_id,
+        agent_id=agent_id,
+        enabled=enabled,
+        available=enabled and not missing_required,
+        missing_required_tools=sorted(missing_required),
+        missing_optional_tools=sorted(missing_optional),
+    )
