@@ -35,6 +35,7 @@ from agent_studio.agents.service import (
 from agent_studio.chat import stream_reply
 from agent_studio.chat_http import SSE_RESPONSE, sse_response
 from agent_studio.database import get_session
+from agent_studio.skills.bindings import SkillBindingError
 
 NOT_FOUND = {404: {"model": AgentError, "description": "Agent 不存在或已归档"}}
 WRITE_ERRORS = {
@@ -168,6 +169,7 @@ async def get_agent_draft_endpoint(
     return draft
 
 
+# 将业务校验失败映射到草稿字段，方便编辑器区分绑定失效和修订冲突。
 @router.put(
     "/{agent_id}/draft",
     response_model=AgentDraftRead,
@@ -188,6 +190,15 @@ async def save_agent_draft_endpoint(
                 "loc": ["body", "draft", "model_key"],
                 "type": "value_error",
                 "msg": "模型不存在或不可用",
+            }],
+        ) from exc
+    except SkillBindingError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=[{
+                "loc": ["body", "draft", "skills"],
+                "type": "value_error",
+                "msg": str(exc),
             }],
         ) from exc
     except AgentNotFoundError as exc:

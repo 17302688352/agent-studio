@@ -77,6 +77,13 @@ class AgentArchive(BaseModel):
     revision: ExpectedRevision
 
 
+class AgentSkillBinding(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version_id: UUID
+    preload: bool = Field(default=False, strict=True)
+
+
 class AgentDraft(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -85,6 +92,15 @@ class AgentDraft(BaseModel):
     max_tokens: int = Field(strict=True, ge=1, le=4096)
     # 旧草稿缺少执行参数时使用默认值，读取不会改写数据库。
     limits: ExecutionLimits = Field(default_factory=ExecutionLimits)
+    skills: list[AgentSkillBinding] = Field(default_factory=list)
+
+    # 先把各项解析为 UUID，再在整份草稿上检查重复绑定。
+    @model_validator(mode="after")
+    def validate_skill_bindings(self) -> Self:
+        version_ids = [binding.version_id for binding in self.skills]
+        if len(version_ids) != len(set(version_ids)):
+            raise ValueError("技能绑定中存在重复的 version_id")
+        return self
 
 
 class AgentDraftSave(BaseModel):

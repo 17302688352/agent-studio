@@ -5,7 +5,7 @@ import {
 } from '@agent-studio/sdk/agents'
 import { defaults as limitDefaults, limitFields, mergeLimits, validLimits, type Limits } from './executionLimits'
 
-type EditableDraft = Draft & { limits: Limits }
+type EditableDraft = Draft & { limits: Limits, skills: NonNullable<Draft['skills']> }
 
 interface Snapshot {
   agent: Agent
@@ -20,6 +20,8 @@ function defaults(snapshot?: Snapshot): EditableDraft {
     system_prompt: draft?.system_prompt ?? '',
     max_tokens: draft?.max_tokens ?? 1024,
     limits: { ...limitDefaults, ...draft?.limits },
+    // PUT 会替换整份草稿，修改提示词时也要原样带上绑定及预加载设置。
+    skills: draft?.skills?.map(binding => ({ ...binding })) ?? [],
   }
 }
 
@@ -101,7 +103,10 @@ export function useAgentDraft(id: string) {
           saveError.value = '检测到版本冲突，暂时无法读取最新配置。已保留本地修改，请重试。'
         }
       } else if (status === 422) {
-        saveError.value = '配置未通过校验，请检查模型、生成参数和执行限制。'
+        const issue = cause instanceof ApiError ? cause.issue : undefined
+        saveError.value = issue?.loc[2] === 'skills'
+          ? `技能绑定无效，${issue.msg}。本地修改已保留。`
+          : '配置未通过校验，请检查模型、生成参数、执行限制和技能绑定。'
       } else if (status === 404) {
         saveError.value = '智能体已归档或不存在，请先复制提示词。'
       } else {
@@ -144,6 +149,8 @@ export function useAgentDraft(id: string) {
       system_prompt: local.system_prompt === original.system_prompt ? latest.system_prompt : local.system_prompt,
       max_tokens: local.max_tokens === original.max_tokens ? latest.max_tokens : local.max_tokens,
       limits: mergeLimits(original.limits, local.limits, latest.limits),
+      // 当前编辑器只读绑定，合并时沿用远端的新增、变更或解绑。
+      skills: latest.skills,
     }
   })
 

@@ -84,6 +84,13 @@
             "title": "Model Key",
             "type": "string"
           },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/AgentSkillBinding"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
           "system_prompt": {
             "minLength": 1,
             "title": "System Prompt",
@@ -248,6 +255,26 @@
           "archived_at"
         ],
         "title": "AgentRead",
+        "type": "object"
+      },
+      "AgentSkillBinding": {
+        "additionalProperties": false,
+        "properties": {
+          "preload": {
+            "default": false,
+            "title": "Preload",
+            "type": "boolean"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_id"
+        ],
+        "title": "AgentSkillBinding",
         "type": "object"
       },
       "AgentUpdate": {

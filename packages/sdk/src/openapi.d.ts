@@ -362,6 +362,8 @@ export interface components {
             max_tokens: number;
             /** Model Key */
             model_key: string;
+            /** Skills */
+            skills?: components["schemas"]["AgentSkillBinding"][];
             /** System Prompt */
             system_prompt: string;
         };
@@ -418,6 +420,19 @@ export interface components {
             name: string;
             /** Revision */
             revision: number;
+        };
+        /** AgentSkillBinding */
+        AgentSkillBinding: {
+            /**
+             * Preload
+             * @default false
+             */
+            preload: boolean;
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
         };
         /** AgentUpdate */
         AgentUpdate: {

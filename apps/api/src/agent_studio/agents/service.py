@@ -14,6 +14,7 @@ from agent_studio.agents.schemas import (
     AgentUpdate,
 )
 from agent_studio.models.service import get_model_option
+from agent_studio.skills.bindings import validate_skill_bindings
 
 
 async def create_agent(
@@ -223,6 +224,7 @@ async def get_agent_draft(
     )
 
 
+# 校验绑定与更新修订号共用一个事务，提交前策略行始终持有共享锁。
 async def save_agent_draft(
     session: AsyncSession,
     agent_id: UUID,
@@ -235,8 +237,14 @@ async def save_agent_draft(
     # 2. 将草稿转换为 JSON 兼容的字典
     draft_config = data.draft.model_dump(mode="json")
 
-    # 3. 开启事务
+    # 3. 批量校验绑定，失败时保留原草稿与修订号
     async with session.begin():
+        await validate_skill_bindings(
+            session,
+            agent_id=agent_id,
+            version_ids=[binding.version_id for binding in data.draft.skills],
+        )
+
         # 4. 执行带 revision 条件的原子 UPDATE
         stmt = (
             update(Agent)

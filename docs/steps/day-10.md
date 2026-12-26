@@ -1,6 +1,6 @@
 # D10 · Skill
 
-按[实战计划](../../agent-studio-v1-plan.md)为依赖升级助手建设可复用、可绑定、有版本的技能。10.3-B 已验收，下一步为 10.3-C。
+按[实战计划](../../agent-studio-v1-plan.md)为依赖升级助手建设可复用、可绑定、有版本的技能。10.3-C 已验收，下一步为 10.4。
 
 | 步骤 | 交付与验收 | 预计 |
 | --- | --- | --- |
@@ -184,6 +184,24 @@ GRANT UPDATE (enabled) ON TABLE public.skill_version_policies TO studio_app;
 - 以 studio_app 在外层回滚事务内从临时目录导入 1.0.1。改坏源文件并移除清单，详情仍返回原快照，再导入返回 422。单独停用不影响 1.0.0。5 个越权探针均返回 42501，TRUNCATE 权限为 false。开发库最终仍为两个 1.0.0 和两条已启用策略。
 - 受控模型输出和隔离库验证指定 Agent 的空白名单仍保留 Loop 决策时间线，普通 Agent 沿用单轮分支。根目录 pnpm api:generate、pnpm api:check 和 pnpm --dir apps/studio run typecheck 均通过，运行中的 OpenAPI 与导出文件一致。
 
-### 10.3-C · 草稿技能绑定（待手写）
+### 10.3-C · 草稿技能绑定（已验收）
 
 AgentDraft.skills 只存 version_id 与 preload，旧草稿默认空列表。请求层拒绝重复 UUID，保存事务内一次联查版本与策略，拒绝缺失、停用、同名多版本及缺必需工具。按固定顺序锁定策略行，保留现有 revision 条件更新。批量逻辑放在 skills/bindings.py，避免 agents.service 和 skills.service 循环导入。10.4 复查运行时权限并注入正文。
+
+**故障与修复**　单个 AgentSkillBinding 只知道自身字段。在它的校验器中读 self.skills 会触发 AttributeError，空列表又不会执行单项校验。把去重校验移到 AgentDraft 后，非空绑定能保存，重复版本返回 422。
+
+**验收记录**　在 apps/api 用 `uv run --locked --offline python -u -` 进行临时验证，隔离库额外传 `--env-file ../../infra/.env`。本步沿用 JSONB，无表结构修改，未请求方舟。
+
+- 开发库用 studio_app 和 FastAPI ASGI 保存两个真实版本，回读与 JSONB 一致。一次联查只取校验字段，确认 SQL 包含 `ORDER BY skill_version_policies.version_id FOR SHARE OF skill_version_policies`。外层事务回滚后 8200 端口 GET 与原草稿一致。
+- 隔离库导入两份真实技能及两个临时 1.0.1。缺可选工具允许保存，缺必需工具、停用、未知 UUID、重复 UUID、同名不同版本、字符串 preload 和额外字段均返回 422，失败不改 revision。省略 preload 读回 false，清空列表可解绑。
+- 用独立连接持锁，通过 pg_blocking_pids 观察两路等待后释放。保存先拿策略共享锁时，保存、停用依次返回 200，原绑定保留，再保存返回 422。停用先更新时，等待中的保存返回 422。两个请求竞争同一 revision 得到 200 和 409，最终草稿等于获胜响应，修订只加一。
+- 用 Vite SSR 加载实际 useAgentDraft 和 SDK，经临时 Uvicorn HTTP 服务连接隔离库。验证旧草稿、重置、改提示词保留绑定、409 合并保留远端改动和解绑、放弃本地修改、停用后的 422 提示。临时记录清理后隔离库仍为 6 个 Agent、0 个技能版本和策略，连接池借出数归零。
+- 根目录 `pnpm api:generate`、`pnpm api:check`、`pnpm --dir apps/studio run typecheck` 和 `pnpm --dir apps/studio run build` 通过。运行中 OpenAPI 与导出文件一致。
+
+**面试追问**　有 revision 为什么还要共享锁？revision 只保护同一 Agent 的竞争写入，停用更新的是另一张表。共享锁让策略校验与本次草稿提交有确定顺序。提交后仍可停用，因此运行时要重新检查。PUT 替换整份草稿，旧调用方漏传 skills 会清空绑定，编辑器必须随保存带回完整列表。
+
+## 10.4 · 把技能接入 Agent Loop（待手写）
+
+1. **本轮目录**　在 agents/debug.py 把草稿绑定复制进快照。在 skills/runtime.py 批量查询已绑定版本的元数据和当前策略，按绑定顺序保留可用项。目录内部以名称定位固定 UUID，给模型只展示名称与描述。空绑定不查库，不加载正文和资源。读取结束释放连接。
+2. **自主激活与资源**　为每个 Turn 独立注册 read_skill 和 read_skill_resource，复用已有的工具分发、中间件、消息回填与预算。前者按目录中的版本读取正文，后者只允许读取已激活版本的资源键。按需查询 PostgreSQL 快照，不接受磁盘路径。并发读取用独立短会话，同一轮内防止重复注入。
+3. **执行器接入**　在 runtime/executor.py 让有可用技能的普通 Agent 也能进入 Loop，技能读取权限与业务工具权限分开。显式指定或预加载时提前激活，记录原因和版本。保留无技能时原分支。验证停用、越权、跨轮隔离、重复读取、决策预算与调用轨迹。模型实测前单独询问。
