@@ -1,6 +1,6 @@
 # D10 · Skill
 
-按[实战计划](../../agent-studio-v1-plan.md)为依赖升级助手建设可复用、可绑定、有版本的技能。10.3-C 已验收，下一步为 10.4。
+按[实战计划](../../agent-studio-v1-plan.md)为依赖升级助手建设可复用、可绑定、有版本的技能。10.4-A 已验收，下一步为 10.4-B。
 
 | 步骤 | 交付与验收 | 预计 |
 | --- | --- | --- |
@@ -200,8 +200,34 @@ AgentDraft.skills 只存 version_id 与 preload，旧草稿默认空列表。请
 
 **面试追问**　有 revision 为什么还要共享锁？revision 只保护同一 Agent 的竞争写入，停用更新的是另一张表。共享锁让策略校验与本次草稿提交有确定顺序。提交后仍可停用，因此运行时要重新检查。PUT 替换整份草稿，旧调用方漏传 skills 会清空绑定，编辑器必须随保存带回完整列表。
 
-## 10.4 · 把技能接入 Agent Loop（待手写）
+## 10.4 · 把技能接入 Agent Loop（进行中）
 
 1. **本轮目录**　在 agents/debug.py 把草稿绑定复制进快照。在 skills/runtime.py 批量查询已绑定版本的元数据和当前策略，按绑定顺序保留可用项。目录内部以名称定位固定 UUID，给模型只展示名称与描述。空绑定不查库，不加载正文和资源。读取结束释放连接。
 2. **自主激活与资源**　为每个 Turn 独立注册 read_skill 和 read_skill_resource，复用已有的工具分发、中间件、消息回填与预算。前者按目录中的版本读取正文，后者只允许读取已激活版本的资源键。按需查询 PostgreSQL 快照，不接受磁盘路径。并发读取用独立短会话，同一轮内防止重复注入。
 3. **执行器接入**　在 runtime/executor.py 让有可用技能的普通 Agent 也能进入 Loop，技能读取权限与业务工具权限分开。显式指定或预加载时提前激活，记录原因和版本。保留无技能时原分支。验证停用、越权、跨轮隔离、重复读取、决策预算与调用轨迹。模型实测前单独询问。
+
+### 10.4-A · 快照与目录验收
+
+在 apps/api 用 `uv run --locked --offline python -u -` 内联调用 prepare_debug_snapshot 和 load_skill_catalog，隔离库另传 `--env-file ../../infra/.env`。没有请求模型。当前目录函数可独立使用，尚未接入执行器。
+
+- 开发库使用 studio_app 只读查询两个 1.0.0 真实版本。输入正序、倒序、单条和夹有不存在 UUID 的绑定，返回都按草稿顺序，保留 preload，跳过缺失项。可选工具全部缺失仍保留两个版本。
+- 从 before_cursor_execute 捕获目录 SQL，空绑定 0 条，非空 1 条。下方为两条绑定的实测 SQL，仅调整换行。查询没有读取 instructions、resources，也没有行锁。
+
+```sql
+SELECT skill_versions.id AS id, skill_versions.name AS name,
+       skill_versions.version AS version, skill_versions.description AS description,
+       skill_version_policies.required_tools AS required_tools
+FROM skill_versions JOIN skill_version_policies
+  ON skill_version_policies.version_id = skill_versions.id
+WHERE skill_versions.id IN ($1::UUID, $2::UUID)
+  AND skill_version_policies.enabled IS true
+```
+
+- 隔离库旧草稿快照得到空元组。临时 Agent 的 r2 绑定升级审查 1.0.0，r3 改为带不同描述的 1.0.1。重读两份快照各自的目录，版本、描述、UUID 和预加载设置都匹配。仅在验收进程里改变白名单，撤掉必需 npm 权限后只剩发布摘要，恢复权限后各自版本重新可见。
+- 另一连接分别停用新旧版本，重新构建目录时只过滤对应版本，不自动换版。两个绑定都停用时目录为空，恢复后可见。已清理临时记录，隔离库前后均为 6 个 Agent、0 个版本、0 条策略，借出连接数为 0。
+
+### 10.4-B · 激活与资源读取（待手写）
+
+每个 Turn 创建独立的 SkillRuntime。模型只传名称和资源键，服务端从目录解析 version_id，按 UUID 和 enabled 筛选。读取正文成功后才允许读取该版本的资源，直接取 JSONB 中指定键的文本。每个调用独立使用短会话，用本轮状态控制并发重复读取。已注入正文或资源只返回提示，无需回填第二份全文。
+
+ToolRegistry.execute 会把正常返回的映射包装成成功结果。预期内的拒绝需要显式映射到 tool_error，避免审计把失败记录为成功。10.4-C 再接入注册表、权限中间件、审计名称和时间线摘要。

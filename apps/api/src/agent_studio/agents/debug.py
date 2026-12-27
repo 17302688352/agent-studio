@@ -3,6 +3,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent_studio.agents.schemas import AgentSkillBinding
 from agent_studio.agents.service import (
     AgentModelNotFoundError,
     AgentNotFoundError,
@@ -25,9 +26,10 @@ class AgentDebugSnapshot:
     system_prompt: str
     max_tokens: int
     limits: ExecutionLimits
+    skills: tuple[AgentSkillBinding, ...] = ()
 
 
-# 一次读取同一修订的提示词、模型和执行限制，运行途中不再追读草稿。
+# 固定同一修订的模型、提示词、执行限制和技能绑定，构建目录时再检查可用性。
 async def prepare_debug_snapshot(
     session: AsyncSession,
     agent_id: UUID,
@@ -59,4 +61,5 @@ async def prepare_debug_snapshot(
         system_prompt=draft.system_prompt,
         max_tokens=draft.max_tokens,
         limits=draft.limits,
+        skills=tuple(draft.skills),
     )
