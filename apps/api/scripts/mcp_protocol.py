@@ -1,13 +1,5 @@
-import json
-from typing import Any
+"""兼容旧探针的导入路径，协议实现统一由正式模块提供。"""
 
+from agent_studio.mcp.protocol import PROTOCOL_VERSION, build_request, encode_message
 
-PROTOCOL_VERSION = "2026-07-28"
-
-
-# 业务字符串中的换行由 JSON 转义，末尾的 LF 才是 stdio 消息边界。
-def encode_message(
-    message: dict[str, Any],
-) -> bytes:
-    payload = json.dumps(message, ensure_ascii=False, separators=(",", ":"))
-    return (payload + "\n").encode("utf-8")
+__all__ = ["PROTOCOL_VERSION", "build_request", "encode_message"]
