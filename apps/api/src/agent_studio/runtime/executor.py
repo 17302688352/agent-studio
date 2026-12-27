@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from contextlib import aclosing
+from html import escape
 from uuid import UUID
 
 from sqlalchemy import select
@@ -22,7 +23,7 @@ from agent_studio.runtime.harness import (
     RunBudget,
     TurnStoppedError,
 )
-from agent_studio.runtime.loop import run_agent_loop
+from agent_studio.runtime.loop import activate_initial_skills, run_agent_loop
 from agent_studio.runtime.models import ConversationSession
 from agent_studio.runtime.schemas import RunStep
 from agent_studio.runtime.service import (
@@ -39,8 +40,11 @@ from agent_studio.skills.runtime import (
     SkillRuntime,
     build_skill_prompt,
     load_skill_catalog,
+    parse_skill_command,
+    plan_skill_activations,
 )
 from agent_studio.tools import build_tool_registry, get_available_tools
+from agent_studio.tools.registry import ToolExecutionError
 
 logger = logging.getLogger(__name__)
 
@@ -129,6 +133,10 @@ async def execute_turn(
                         available_tools=allowed_tools,
                     )
 
+                    # 即使目录为空，也要先拒绝无效的显式技能请求。
+                    explicit_name, question = parse_skill_command(turn.question)
+                    plans = plan_skill_activations(catalog, explicit_name)
+
                     # 有技能的普通 Agent 也走 Loop，原调试 Agent 保留空工具时的决策时间线。
                     if str(agent_id) == settings.tool_agent_id or catalog:
                         registry = build_tool_registry(allowed_tools)
@@ -153,8 +161,23 @@ async def execute_turn(
                             ),
                             build_tool_policy(execution_tools),
                         )
+                        if plans:
+                            loaded = await activate_initial_skills(
+                                plans,
+                                registry=registry,
+                                budget=budget,
+                                tool_middlewares=tool_middlewares,
+                                on_step=record_step,
+                            )
+                            if loaded:
+                                # 仅本轮模型输入带参考正文，转义分隔符并保留原始草稿与历史。
+                                skill_material = escape("\n\n".join(loaded), quote=False)
+                                question = (
+                                    f"<activated_skills>\n{skill_material}\n</activated_skills>\n\n"
+                                    f"<user_question>\n{escape(question, quote=False)}\n</user_question>"
+                                )
                         events = run_agent_loop(
-                            turn.question,
+                            question,
                             registry=registry,
                             tool_middlewares=tool_middlewares,
                             model_id=snapshot.model_id,
@@ -245,7 +268,7 @@ async def execute_turn(
                 status="failed",
                 error_code="AGENT_REVISION_CONFLICT",
             )
-        except IterationLimitError as exc:
+        except (IterationLimitError, ToolExecutionError) as exc:
             await finish_turn(
                 session,
                 turn.id,

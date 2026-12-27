@@ -27,25 +27,36 @@ from agent_studio.runtime.middleware import (
     run_chain,
 )
 from agent_studio.runtime.schemas import RunStep
+from agent_studio.skills.runtime import SkillActivation, SkillActivationReason
 from agent_studio.tools import public_tool_name
 from agent_studio.tools.calls import ToolCall
-from agent_studio.tools.registry import ToolRegistry, tool_error
+from agent_studio.tools.registry import ToolExecutionError, ToolRegistry, tool_error
 
 type StepSink = Callable[[RunStep], Awaitable[None]]
 
 
 # 只摘取允许展示的字段，不把技能正文、资源路径或原始响应存入调试事件。
-def tool_outcome(step: RunStep, result: ToolResult, duration_ms: int) -> RunStep:
+def tool_outcome(
+    step: RunStep,
+    result: ToolResult,
+    duration_ms: int,
+    *,
+    activation_reason: SkillActivationReason | None = None,
+) -> RunStep:
     data = result.get("data")
     if result.get("ok") and isinstance(data, dict):
         if step.name == "read_skill":
             name = data.get("name")
             if data.get("already_loaded") is True:
                 summary = "技能已激活，无需重复读取"
-            elif isinstance(name, str) and name:
-                summary = f"已激活技能 {name}"
             else:
                 summary = "已激活技能"
+                if activation_reason == "preload":
+                    summary = "已预加载技能"
+                elif activation_reason == "explicit":
+                    summary = "用户指定技能"
+                if isinstance(name, str) and name:
+                    summary = f"{summary} {name}"
         elif step.name == "read_skill_resource":
             summary = (
                 "引用资源已加载"
@@ -79,6 +90,7 @@ async def execute_single_tool(
     budget: RunBudget,
     on_step: StepSink | None = None,
     tool_middlewares: Sequence[ToolMiddleware] = (),
+    activation_reason: SkillActivationReason | None = None,
 ) -> ToolResult:
 
     step = RunStep(
@@ -114,9 +126,70 @@ async def execute_single_tool(
     )
 
     if on_step:
-        await on_step(tool_outcome(step, result, round((perf_counter() - started) * 1000)))
+        outcome = tool_outcome(
+            step,
+            result,
+            round((perf_counter() - started) * 1000),
+            activation_reason=activation_reason,
+        )
+        await on_step(outcome)
 
     return result
+
+
+# 第 0 轮复用工具权限、审计和超时，只有后续请求模型才扣减决策次数。
+async def activate_initial_skills(
+    plans: Sequence[SkillActivation],
+    *,
+    registry: ToolRegistry,
+    budget: RunBudget,
+    tool_middlewares: Sequence[ToolMiddleware],
+    on_step: StepSink | None = None,
+) -> list[str]:
+    instructions: list[str] = []
+
+    for index, plan in enumerate(plans):
+        entry = plan.entry
+        call = ToolCall(
+            id=f"initial-skill-{index}",
+            name="read_skill",
+            arguments=json.dumps(
+                {"name": entry.name},
+                ensure_ascii=False,
+            ),
+        )
+        result = await execute_single_tool(
+            call=call,
+            index=index,
+            iteration=0,
+            registry=registry,
+            budget=budget,
+            on_step=on_step,
+            tool_middlewares=tool_middlewares,
+            activation_reason=plan.reason,
+        )
+        if result.get("ok") is not True:
+            raise ToolExecutionError(
+                "SKILL_ACTIVATION_FAILED", f"无法激活技能 {entry.name}"
+            )
+
+        data = result.get("data")
+        if not isinstance(data, dict):
+            raise ToolExecutionError(
+                "SKILL_ACTIVATION_FAILED", f"技能 {entry.name} 的加载结果无效"
+            )
+        if data.get("already_loaded") is True:
+            continue
+
+        body = data.get("instructions")
+        if not isinstance(body, str) or not body.strip():
+            raise ToolExecutionError(
+                "SKILL_ACTIVATION_FAILED", f"技能 {entry.name} 的正文无效"
+            )
+
+        instructions.append(f"## 技能：{entry.name}（版本 {entry.version}）\n\n{body}")
+
+    return instructions
 
 
 # 原地扩展当前 Turn 的消息列表，让下一次模型决策能按调用 ID 找到结果。
