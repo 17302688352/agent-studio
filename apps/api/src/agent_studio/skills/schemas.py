@@ -123,3 +123,25 @@ class SkillDependencyCheck(BaseModel):
     available: bool
     missing_required_tools: list[str]
     missing_optional_tools: list[str]
+
+
+class ReadSkillArgs(BaseModel):
+    model_config = ConfigDict(
+        strict=True,
+        extra="forbid",
+    )
+
+    name: str = Field(
+        min_length=1,
+        max_length=64,
+        pattern=SKILL_NAME_PATTERN,
+        description="当前可用技能目录中的技能名称",
+    )
+
+
+class ReadSkillResourceArgs(ReadSkillArgs):
+    # 只接收导入时生成的 references 键，提前拒绝 PostgreSQL 文本不支持的空字符。
+    path: str = Field(
+        pattern=r"^references/[^\x00]+$",
+        description="技能正文引用的资源相对路径，例如 references/checklist.md",
+    )

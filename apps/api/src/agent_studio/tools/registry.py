@@ -14,6 +14,15 @@ def tool_error(code: str, message: str) -> dict[str, object]:
     }
 
 
+class ToolExecutionError(Exception):
+    """可公开的业务拒绝，由注册表统一转换为失败结果。"""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
 @dataclass(frozen=True)
 class ToolSpec[TArgs: BaseModel]:
     name: str
@@ -75,6 +84,8 @@ class ToolRegistry:
 
         try:
             result = await tool.handler(args)
+        except ToolExecutionError as exc:
+            return tool_error(exc.code, exc.message)
         except httpx2.TimeoutException:
             return tool_error("TOOL_TIMEOUT", "工具请求超时")
         except httpx2.HTTPStatusError as exc:
