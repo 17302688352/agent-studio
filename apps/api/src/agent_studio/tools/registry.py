@@ -127,3 +127,16 @@ class ToolRegistry:
         return isinstance(error, dict) and error.get("code") in (
             "TOOL_TIMEOUT", "TOOL_TEMPORARY_FAILURE",
         )
+
+    # 保留参数模型的完整 Schema，避免 MCP 客户端丢失 $ref 引用的枚举定义。
+    def list_tools(self) -> dict[str, Any]:
+        tools = []
+        for tool in self._tools.values():
+            tools.append(
+                {
+                    "name": tool.name,
+                    "description": tool.description,
+                    "inputSchema": tool.args_model.model_json_schema(),
+                }
+            )
+        return {"tools": tools}
