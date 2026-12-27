@@ -34,14 +34,29 @@ from agent_studio.tools.registry import ToolRegistry, tool_error
 type StepSink = Callable[[RunStep], Awaitable[None]]
 
 
-# 只摘取两个只读工具允许展示的字段，不把原始响应存入调试事件。
+# 只摘取允许展示的字段，不把技能正文、资源路径或原始响应存入调试事件。
 def tool_outcome(step: RunStep, result: ToolResult, duration_ms: int) -> RunStep:
     data = result.get("data")
     if result.get("ok") and isinstance(data, dict):
-        changes = data.get("changes")
-        summary = "已查询最新版本"
-        if isinstance(changes, list):
-            summary = changes[0] if changes else "该版本未提取到变更条目"
+        if step.name == "read_skill":
+            name = data.get("name")
+            if data.get("already_loaded") is True:
+                summary = "技能已激活，无需重复读取"
+            elif isinstance(name, str) and name:
+                summary = f"已激活技能 {name}"
+            else:
+                summary = "已激活技能"
+        elif step.name == "read_skill_resource":
+            summary = (
+                "引用资源已加载"
+                if data.get("already_loaded") is True
+                else "已读取技能引用资源"
+            )
+        else:
+            changes = data.get("changes")
+            summary = "已查询最新版本"
+            if isinstance(changes, list):
+                summary = changes[0] if changes else "该版本未提取到变更条目"
         return step.model_copy(update=dict(
             state="success", duration_ms=duration_ms, package=data.get("package"),
             version=data.get("version"), source=data.get("source"), summary=summary,

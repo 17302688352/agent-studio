@@ -34,6 +34,12 @@ from agent_studio.runtime.tool_middleware import (
     build_tool_audit,
     build_tool_policy,
 )
+from agent_studio.skills.runtime import (
+    SKILL_TOOL_NAMES,
+    SkillRuntime,
+    build_skill_prompt,
+    load_skill_catalog,
+)
 from agent_studio.tools import build_tool_registry, get_available_tools
 
 logger = logging.getLogger(__name__)
@@ -114,24 +120,45 @@ async def execute_turn(
                         if step.state in ("tools", "limit"):
                             parts.clear()
 
-                    # 空白名单只关闭工具，指定的调试 Agent 仍保留 Loop 决策时间线。
                     settings = RuntimeSettings()
-                    if str(agent_id) == settings.tool_agent_id:
-                        allowed_tools = get_available_tools(agent_id, settings=settings)
+                    allowed_tools = get_available_tools(agent_id, settings=settings)
+                    # 先按业务工具权限筛选技能，读取技能本身不能满足业务依赖。
+                    catalog = await load_skill_catalog(
+                        session,
+                        bindings=snapshot.skills,
+                        available_tools=allowed_tools,
+                    )
+
+                    # 有技能的普通 Agent 也走 Loop，原调试 Agent 保留空工具时的决策时间线。
+                    if str(agent_id) == settings.tool_agent_id or catalog:
+                        registry = build_tool_registry(allowed_tools)
+                        system_prompt = snapshot.system_prompt
+                        execution_tools = allowed_tools
+
+                        if catalog:
+                            # 注册表与策略只为当前 Turn 增加两个读取工具，草稿保持不变。
+                            skill_runtime = SkillRuntime(
+                                session_factory=session_factory,
+                                catalog=catalog,
+                            )
+                            skill_runtime.register_tools(registry)
+                            execution_tools = allowed_tools | SKILL_TOOL_NAMES
+                            system_prompt += "\n\n" + build_skill_prompt(catalog)
+
                         # 审计放在策略外层，拒绝和异常也会经过审计收尾。
                         tool_middlewares = (
                             build_tool_audit(
                                 agent_id=agent_id,
                                 turn_id=turn.id,
                             ),
-                            build_tool_policy(allowed_tools),
+                            build_tool_policy(execution_tools),
                         )
                         events = run_agent_loop(
                             turn.question,
-                            registry=build_tool_registry(allowed_tools),
+                            registry=registry,
                             tool_middlewares=tool_middlewares,
                             model_id=snapshot.model_id,
-                            system_prompt=snapshot.system_prompt,
+                            system_prompt=system_prompt,
                             max_tokens=snapshot.max_tokens,
                             history=history,
                             budget=budget,

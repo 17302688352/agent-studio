@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ArrowUpRight, ChevronRight, CircleAlert, GitBranch, Package, ShieldBan, Sparkles, Wrench, Workflow } from '@lucide/vue'
+import { ArrowUpRight, BookOpen, ChevronRight, CircleAlert, FileText, GitBranch, Package, ShieldBan, Sparkles, Wrench, Workflow } from '@lucide/vue'
 import type { RunStep } from '@agent-studio/sdk/runtime'
 
 const props = defineProps<{ steps: RunStep[]; phase: string; disconnected?: boolean }>()
@@ -11,8 +11,9 @@ const expanded = computed(() => preference.value ?? active.value)
 const selected = ref<string>()
 const models = computed(() => props.steps.filter(step => step.kind === 'model'))
 const toolCount = computed(() => props.steps.length - models.value.length)
-// 策略拦截没有触达外部工具，不能算作执行失败。
+// 技能未激活或策略拒绝都算拦截，具体原因由服务端返回。
 const denied = (step: RunStep) => step.error_code === 'TOOL_FORBIDDEN'
+const skillTool = (step: RunStep) => step.name === 'read_skill' || step.name === 'read_skill_resource'
 const blocked = computed(() => props.steps.filter(denied).length)
 const failed = computed(() => props.steps.filter(step => step.state === 'error' && !denied(step)).length)
 const maxTime = computed(() => Math.max(1, ...props.steps.map(step => step.duration_ms ?? 0)))
@@ -20,6 +21,8 @@ const current = computed(() => props.steps.find(step => step.state === 'running'
 const number = new Intl.NumberFormat('zh-CN')
 
 function toolName(step: RunStep) {
+  if (step.name === 'read_skill') return '激活技能'
+  if (step.name === 'read_skill_resource') return '读取技能资料'
   if (step.name === 'get_npm_latest') return '查询 npm 版本'
   if (step.name === 'get_github_release') return '查询 GitHub 发布记录'
   return step.name === 'unknown' ? '未知工具' : step.name
@@ -41,7 +44,7 @@ function tag(step: RunStep) {
     if (props.phase === 'timed_out') return '已超时'
     return '未完成'
   }
-  if (denied(step)) return '未授权'
+  if (denied(step)) return skillTool(step) ? '已拦截' : '未授权'
   if (step.error_code === 'TOOL_TIMEOUT') return '超时'
   if (step.state === 'error') return '失败'
   if (step.kind === 'model') return step.usage ? number.format(step.usage.total_tokens) + ' tokens' : ''
@@ -52,11 +55,14 @@ function icon(step: RunStep) {
   if (denied(step)) return ShieldBan
   if (step.state === 'error' || step.state === 'limit') return CircleAlert
   if (step.kind === 'model') return Sparkles
+  if (step.name === 'read_skill') return BookOpen
+  if (step.name === 'read_skill_resource') return FileText
   if (step.name === 'get_npm_latest') return Package
   return step.name === 'get_github_release' ? GitBranch : Wrench
 }
 
 function detail(step: RunStep) {
+  if (denied(step) && skillTool(step)) return step.summary
   if (denied(step)) return '当前智能体未获授权，服务端已拦截请求。此工具没有执行。'
   if (step.error_code === 'TOOL_TIMEOUT') return '工具未在时限内返回，模型可以根据其他结果继续回答。'
   if (step.state === 'limit') return '已用完决策次数，本次请求的工具没有执行。'
@@ -99,7 +105,7 @@ function source(url?: string | null) {
         </button>
         <div v-if="selected === step.key" class="inspector">
           <p v-if="detail(step)" class="description">{{ detail(step) }}</p>
-          <p class="identity">第 {{ step.iteration }} 次决策 · {{ step.name }}<template v-if="step.error_code"> · {{ step.error_code }}</template></p>
+          <p class="identity">{{ step.iteration === 0 ? '首次决策前' : '第 ' + step.iteration + ' 次决策' }} · {{ step.name }}<template v-if="step.error_code"> · {{ step.error_code }}</template></p>
           <p v-if="step.usage">输入 {{ number.format(step.usage.prompt_tokens) }} · 输出 {{ number.format(step.usage.completion_tokens) }} tokens</p>
           <a v-if="source(step.source)" :href="source(step.source)" target="_blank" rel="noopener noreferrer">
             查看{{ step.name === 'get_npm_latest' ? ' npm ' : ' GitHub ' }}来源<ArrowUpRight />
