@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./agents": "./src/agents.ts",
+    "./skills": "./src/skills.ts",
     "./runtime": "./src/runtime.ts",
     "./sse": "./src/sse.ts",
     "./openapi": {

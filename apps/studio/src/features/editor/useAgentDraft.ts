@@ -7,6 +7,11 @@ import { defaults as limitDefaults, limitFields, mergeLimits, validLimits, type 
 
 type EditableDraft = Draft & { limits: Limits, skills: NonNullable<Draft['skills']> }
 
+// 绑定顺序决定提前加载顺序，换版、排序与切换加载模式都属于编辑。
+function sameSkills(a: EditableDraft['skills'], b: EditableDraft['skills']) {
+  return a.length === b.length && a.every((v, i) => v.version_id === b[i].version_id && v.preload === b[i].preload)
+}
+
 interface Snapshot {
   agent: Agent
   draft: Draft | null
@@ -45,6 +50,7 @@ export function useAgentDraft(id: string) {
     return original.model_key !== draft.value.model_key ||
       original.system_prompt !== draft.value.system_prompt ||
       original.max_tokens !== draft.value.max_tokens ||
+      !sameSkills(original.skills, draft.value.skills) ||
       limitFields.some(({ key }) => original.limits[key] !== draft.value.limits[key])
   })
   const valid = computed(() => !!model.value && !!draft.value.system_prompt.trim() &&
@@ -149,8 +155,8 @@ export function useAgentDraft(id: string) {
       system_prompt: local.system_prompt === original.system_prompt ? latest.system_prompt : local.system_prompt,
       max_tokens: local.max_tokens === original.max_tokens ? latest.max_tokens : local.max_tokens,
       limits: mergeLimits(original.limits, local.limits, latest.limits),
-      // 当前编辑器只读绑定，合并时沿用远端的新增、变更或解绑。
-      skills: latest.skills,
+      // 将有序绑定视为一个字段，避免逐项合并出同名的两个版本。
+      skills: sameSkills(original.skills, local.skills) ? latest.skills : local.skills,
     }
   })
 
@@ -158,7 +164,7 @@ export function useAgentDraft(id: string) {
     if (!remote.value || !merged.value) return
     const next = keepLocal ? merged.value : defaults(remote.value)
     saved.value = remote.value
-    draft.value = { ...next, limits: { ...next.limits } }
+    draft.value = { ...next, limits: { ...next.limits }, skills: next.skills.map(v => ({ ...v })) }
     remote.value = undefined
   }
 

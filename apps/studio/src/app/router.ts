@@ -12,6 +12,7 @@ export const router = createRouter({
       meta: { title: '智能体编辑器', section: 'agents', focus: true },
     },
     { path: '/debug', name: 'debug', component: () => import('../ModelDebug.vue'), meta: { title: '模型调试' } },
+    { path: '/skills', name: 'skills', component: () => import('../features/skills/SkillLibrary.vue'), meta: { title: '技能' } },
     { path: '/:pathMatch(.*)*', redirect: '/agents' },
   ],
 })

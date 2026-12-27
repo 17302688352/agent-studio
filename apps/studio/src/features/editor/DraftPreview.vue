@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import {
-  ArrowDown, ArrowUp, Braces, Check, Copy, MessageCircle, PenLine,
+  ArrowDown, ArrowUp, BookOpen, Braces, Check, ChevronDown, Copy, MessageCircle, PenLine,
   RotateCcw, Square, WifiOff,
 } from '@lucide/vue'
 import type { Agent, Draft } from '@agent-studio/sdk/agents'
+import type { Skill } from '@agent-studio/sdk/skills'
 import SessionPicker from './SessionPicker.vue'
 import { isActive, maxReconnects, useConversation, type Message } from './useConversation'
 import { coverFor } from '../agents/cover'
@@ -14,6 +15,7 @@ import { useCopy } from './useCopy'
 const props = defineProps<{
   agent: Agent
   config: Draft
+  skills: Skill[]
   modelName?: string
   ready: boolean
   dirty: boolean
@@ -31,6 +33,19 @@ const {
   input: text, open, send, stop, resume, clearError,
 } = useConversation(props.agent.id)
 const input = ref<HTMLTextAreaElement>()
+// 会话草稿和网络重试始终保留原始指令，输入框只编辑本轮问题。
+const command = computed(() => text.value.match(/^\/skill\s+(\S+)\s+/))
+const skillName = computed(() => command.value?.[1] ?? '')
+const question = computed({
+  get: () => text.value.slice(command.value?.[0].length ?? 0),
+  set(value: string) { text.value = (command.value?.[0] ?? '') + value },
+})
+const unavailable = computed(() => skillName.value && !props.skills.some(v => v.name === skillName.value))
+function chooseSkill(event: Event) {
+  const name = (event.target as HTMLSelectElement).value
+  text.value = (name ? '/skill ' + name + ' ' : '') + question.value
+  nextTick(() => input.value?.focus())
+}
 const history = ref<HTMLElement>()
 const count = computed(() => [...text.value.trim()].length)
 const configured = computed(() => props.dirty ? props.canSave : props.ready)
@@ -39,7 +54,8 @@ const locked = computed(() => props.saving || submitting.value)
 const outdated = computed(() => selection.value && selection.value.agent_revision !== props.agent.revision)
 const fresh = computed(() => !!selection.value && (outdated.value || props.dirty))
 const canSend = computed(() => !locked.value && !busy.value && !loading.value && configured.value &&
-  recovery.value !== 'reload' && recovery.value !== 'sync' && count.value > 0 && count.value <= 2000)
+  recovery.value !== 'reload' && recovery.value !== 'sync' && !unavailable.value &&
+  !!question.value.trim() && count.value <= 2000)
 const follow = ref(true)
 const disconnected = computed(() => reconnectAttempt.value > 0 || recovery.value === 'resume' || recovery.value === 'reload')
 
@@ -122,6 +138,9 @@ function problem(turn: Message) {
     return '本轮执行已中断。'
   }
   if (turn.status !== 'failed') return ''
+  if (turn.error_code === 'SKILL_COMMAND_INVALID') return '指定技能时，请在技能名称后输入问题。'
+  if (turn.error_code === 'SKILL_UNAVAILABLE') return '本轮无法使用指定技能，请检查绑定、启用状态和工具权限。'
+  if (turn.error_code === 'SKILL_ACTIVATION_FAILED') return '提前加载技能失败，请查看执行时间线。'
   if (turn.error_code === 'AGENT_REVISION_CONFLICT') return '草稿已更新，请同步配置后重试。'
   if (turn.error_code === 'MODEL_RATE_LIMITED') return '请求过于频繁，请稍后重试。'
   if (turn.error_code === 'MAX_ITERATIONS_EXCEEDED') return '已到达模型决策次数上限。试试将问题拆小后再提问。'
@@ -187,7 +206,15 @@ function duration(turn: Message) {
           <button v-else-if="recovery === 'retry' && canSend" @click="submit">重试</button>
         </div>
         <div class="composer">
-          <textarea ref="input" v-model="text" aria-label="调试问题" rows="1" :readonly="submitting || loading"
+          <div v-if="skills.length || skillName" class="skill-choice" :class="{ chosen: skillName }">
+            <BookOpen /><span>{{ skillName || '自动选择技能' }}</span><ChevronDown />
+            <select :value="skillName" :disabled="locked || loading" aria-label="本轮指定技能" @change="chooseSkill">
+              <option value="">自动选择技能</option>
+              <option v-if="unavailable" :value="skillName" disabled>{{ skillName }} · 不可用</option>
+              <option v-for="v in skills" :key="v.id" :value="v.name">{{ v.name }} · v{{ v.version }}</option>
+            </select>
+          </div>
+          <textarea ref="input" v-model="question" aria-label="调试问题" rows="1" :readonly="submitting || loading"
             :placeholder="busy ? '准备下一个问题…' : fresh ? '使用新配置开始对话…' : last ? '继续提问…' : '输入问题，测试智能体的回答…'"
             @keydown.enter="onEnter"></textarea>
           <div class="composer-tools">
@@ -213,6 +240,8 @@ function duration(turn: Message) {
         </div>
         <p class="compose-hint" :title="modelName">
           <template v-if="count > 2000">问题最多 2000 个字符</template>
+          <template v-else-if="unavailable">指定技能不可用，请重新选择或切换为自动选择</template>
+          <template v-else-if="skillName">仅本轮指定 · 其他预加载技能仍然生效</template>
           <template v-else-if="busy && disconnected && recovery !== 'reload'">重连只补读本轮进度，不会重复发送问题</template>
           <template v-else-if="outdated">历史会话 r{{ selection?.agent_revision }} · 当前草稿 r{{ agent.revision }}</template>
           <template v-else>{{ modelName || '未选择模型' }} · 输出上限 {{ config.max_tokens || '—' }}</template>

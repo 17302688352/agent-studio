@@ -1,4 +1,4 @@
-import { Blocks, SquareTerminal } from '@lucide/vue'
+import { Blocks, BookOpen, SquareTerminal } from '@lucide/vue'
 
 // 顶层入口按用户任务分组。详情页通过 route.meta.section 归属已有入口。
 export const navigation = [
@@ -8,5 +8,9 @@ export const navigation = [
       { name: 'agents', title: '智能体', icon: Blocks },
       { name: 'debug', title: '模型调试', icon: SquareTerminal },
     ],
+  },
+  {
+    title: '能力库',
+    items: [{ name: 'skills', title: '技能', icon: BookOpen }],
   },
 ]

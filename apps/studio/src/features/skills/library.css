@@ -1,0 +1,76 @@
+.library { display: flex; flex-direction: column; height: 100%; padding-bottom: 24px }
+.total { color: var(--muted); font-size: 15px; margin-top: 6px }
+.browser { display: grid; grid-template-columns: minmax(268px, 30%) minmax(0, 1fr); min-height: 0; flex: 1; gap: clamp(22px, 4vw, 65px) }
+.catalog, .document { min-height: 0; min-width: 0; display: flex; flex-direction: column }
+.list, .reader { overflow-y: auto; padding: 3px; scrollbar-width: thin; overscroll-behavior: contain }
+.searchbar, .searchbar label, .meta, .tools, .file, footer, .entry small { display: flex; align-items: center; gap: 8px }
+.searchbar { margin: 0 3px 14px; gap: 6px; color: var(--muted) }
+.searchbar label { min-width: 0; background: var(--canvas); padding: 10px 12px; border-radius: 11px; flex: 1; height: 39px }
+.searchbar label:focus-within, .file:focus-within { outline: 1px solid #8791a0 }
+.searchbar input { background: transparent; outline: none; border: none; padding: 0; width: 100%; color: var(--ink); font-size: 13px }
+.searchbar .filter { flex: none; position: relative; background: transparent; padding: 10px; color: var(--secondary) }
+.filter select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer }
+.filter:hover, .searchbar .filter.active { background: var(--hover); color: var(--ink) }
+.entry { display: flex; justify-content: start; width: 100%; gap: 13px; text-align: left; padding: 14px 12px; border-radius: 14px; margin-bottom: 4px }
+.entry:hover { background: #fafaf9 }
+.entry[aria-pressed=true] { background: #f3f3f1 }
+.entry span { min-width: 0 }
+.excerpt, .drill { display: none }
+.entry strong { display: block; font-weight: 550; line-height: 1.4; letter-spacing: -.015em; overflow-wrap: anywhere }
+.entry small { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; margin-top: 5px; gap: 5px }
+.entry i { background: #adb0b4; width: 5px; height: 5px; border-radius: 50%; margin-left: 8px }
+.entry i.live { background: #37a17c }
+.meta { color: var(--muted); font-size: 12px; min-height: 34px; gap: 12px }
+.meta span:first-child { color: var(--secondary); background: var(--canvas); border-radius: 7px; padding: 3px 7px; font-variant-numeric: tabular-nums }
+.enable { margin-left: auto; gap: 8px; height: 32px; color: var(--secondary) }
+.enable i { display: block; width: 31px; height: 18px; border-radius: 18px; background: #b7b9bd; padding: 3px }
+.enable i::before { content: ''; display: block; background: white; width: 12px; height: 12px; border-radius: 50%; transition: transform .15s }
+.enable[aria-checked=true] i { background: #208763 }
+.enable[aria-checked=true] i::before { transform: translateX(13px) }
+.document h2 { margin: 12px 0 0; font-size: clamp(21px, 2.05vw, 28px); letter-spacing: -.04em; line-height: 1.25; font-weight: 600; overflow-wrap: anywhere }
+.intro { margin: 11px 0 19px; color: var(--secondary); font-size: 14px; line-height: 1.8; overflow-wrap: anywhere; max-height: 9em; overflow-y: auto; flex-shrink: 0 }
+.tools { border-bottom: 1px solid var(--line); gap: 3px; min-height: 46px }
+.tools button:not(.icon-button) { color: var(--muted); font-size: 13px; gap: 7px; height: 46px; border-bottom: 2px solid transparent; margin: 0 19px -1px 0 }
+.tools button[aria-pressed=true]:not(.icon-button) { color: var(--ink); font-weight: 600; border-color: var(--ink) }
+.tools button:hover:enabled, .tools .icon-button[aria-pressed=true] { color: var(--ink); background-color: var(--canvas) }
+.tools button:disabled { opacity: .55 }
+.tools .lucide { width: 16px }
+.tools small { font-weight: 400; font-size: 12px }
+.file { position: relative; margin-top: 15px; padding: 8px 12px; border-radius: 10px; background: var(--canvas); color: var(--secondary); font-size: 13px }
+.file select { cursor: pointer; font: inherit; border: none; outline: 0; background: none; color: inherit; flex: 1; min-width: 0; appearance: none; text-overflow: ellipsis }
+.reader { flex: 1; margin: 6px -3px 0; padding: 14px 15px 38px 3px; line-height: 1.9; overflow-wrap: anywhere }
+.reader pre { white-space: pre-wrap; margin: 0; font: 13px/1.85 ui-monospace, Consolas, monospace }
+article { color: #404246 }
+article :deep(h1), article :deep(h2), article :deep(h3) { color: var(--ink); letter-spacing: -.02em; margin: 1.45em 0 .55em; font-weight: 600; font-size: 16px }
+article :deep(h1) { font-size: 20px }
+article :deep(> :first-child) { margin-top: 0 }
+article :deep(p) { margin-bottom: 10px }
+article :deep(a) { color: #375cbe; text-decoration: underline; text-underline-offset: 3px }
+article :deep(a[href^="references/"]) { display: inline-block; max-width: 100% }
+article :deep(code) { background: var(--canvas); font-size: .94em; border-radius: 4px; padding: 2px 4px }
+article :deep(ol), article :deep(ul) { padding-left: 1.55em; margin: 0 }
+article :deep(li) { padding-left: .2em; margin: 7px 0 }
+article :deep(li::marker) { color: #85878c }
+article :deep(pre) { white-space: pre-wrap }
+article :deep(table) { display: block; overflow-x: auto; border-collapse: collapse }
+article :deep(td), article :deep(th) { text-align: left; padding: 8px; border-bottom: 1px solid var(--line) }
+footer { justify-content: end; margin-top: 20px }
+.back { display: none }
+@media (max-width: 995px) {
+  .browser { display: flex; flex-direction: column }
+  .document, .inspecting .catalog, .inspecting .page-title { display: none }
+  .inspecting .document { display: flex; flex: 1 }
+  .back { display: flex; align-self: start; gap: 6px; margin-bottom: 14px; color: var(--secondary) }
+  .entry { padding: 17px 4px; align-items: flex-start }
+  .entry[aria-pressed=true]:not(:hover) { background: transparent }
+  .entry strong { font-size: 15px }
+  .excerpt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--secondary); line-height: 1.65; font-size: 13px; margin: 6px 0 8px; overflow-wrap: anywhere }
+  .drill { display: block; align-self: center; color: var(--muted); margin-left: auto }
+  .tools button:not(.icon-button) { margin-right: 9px }
+  .tools button:not(.icon-button) .lucide { display: none }
+  .reader { padding-right: 3px }
+  .document { overflow-y: auto }
+  .document > * { flex-shrink: 0 }
+  .reader { flex: none; overflow: visible; margin-inline: 0; padding-inline: 0 }
+  .file { margin-inline: 1px }
+}

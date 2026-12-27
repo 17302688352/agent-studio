@@ -7,6 +7,9 @@ import {
   Orbit, Pencil, RotateCcw, SlidersHorizontal,
 } from '@lucide/vue'
 import type { Agent } from '@agent-studio/sdk/agents'
+import type { Skill } from '@agent-studio/sdk/skills'
+import SkillBindings from '../skills/SkillBindings.vue'
+import { useSkills } from '../skills/useSkills'
 import Modal from '../../components/Modal.vue'
 import AgentIcon from '../agents/AgentIcon.vue'
 import AgentForm from '../agents/AgentForm.vue'
@@ -25,6 +28,8 @@ const {
   save, saveError, saving, reset, remote, merged, resolveConflict, syncDraft,
 } = useAgentDraft(props.id)
 const { copy, feedback } = useCopy()
+const { items: skills, byId, loading: fetchingSkills, failed: skillsFailed, load: refreshSkills } = useSkills()
+const available = ref<Skill[]>([])
 const focused = ref(false)
 const text = ref<HTMLTextAreaElement>()
 const showPreview = ref(false)
@@ -171,6 +176,9 @@ onUnmounted(() => {
           </div>
         </div>
 
+        <SkillBindings v-show="!focused" v-model="draft.skills" :agent="id" :items="skills"
+          :loading="fetchingSkills" :failed="skillsFailed" :disabled="saving"
+          @refresh="refreshSkills" @available="available = $event" />
         <div v-show="!focused" class="parameters">
           <button class="params-toggle" :aria-expanded="expanded" aria-controls="generation" @click="expanded = !expanded">
             <SlidersHorizontal />生成参数
@@ -187,7 +195,7 @@ onUnmounted(() => {
         <ExecutionSettings v-show="!focused" v-model="draft.limits" :disabled="saving" />
       </section>
       <DraftPreview
-        :agent="saved.agent" :config="payload.draft" :model-name="model?.name"
+        :agent="saved.agent" :config="payload.draft" :model-name="model?.name" :skills="available"
         :ready="!!saved.draft && !!model" :dirty="dirty" :saving="saving"
         :can-save="canSave" :save="save" :sync-draft="syncDraft"
         @configure="showPreview = false; text?.focus()"
@@ -213,12 +221,17 @@ onUnmounted(() => {
       </footer>
     </Modal>
     <Modal v-if="remote" wide title="草稿有了新版本" @close="remote = undefined">
-      <p>另一处修改已保存。继续编辑会保留你改过的字段，其余字段采用最新值。确认后仍需手动保存。</p>
+      <p>另一处修改已保存。继续编辑会保留你改过的字段，其余字段采用最新值。技能及其顺序整体保留，确认后仍需手动保存。</p>
       <div class="comparison">
         <section v-for="item in [{ title: '最新版本 r' + remote.agent.revision, value: remote.draft }, { title: '继续编辑后的内容', value: merged }]" :key="item.title">
           <h3>{{ item.title }}</h3>
           <template v-if="item.value">
             <small>{{ item.value.model_key }} · {{ item.value.max_tokens }} tokens</small>
+            <div v-for="skill in item.value.skills" :key="skill.version_id">
+              <small>{{ byId.get(skill.version_id)?.name || skill.version_id.slice(0, 8) }}
+                {{ byId.get(skill.version_id)?.version }} · {{ skill.preload ? '预加载' : '按需' }}</small>
+            </div>
+            <div v-if="!item.value.skills?.length"><small>未绑定技能</small></div>
             <dl class="limits-comparison">
               <div v-for="{ key, label, unit } in limitFields" :key="key"
                 :class="{ differs: merged?.limits[key] !== (remote.draft?.limits?.[key] ?? limitDefaults[key]) }">
