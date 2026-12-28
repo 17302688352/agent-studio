@@ -1,6 +1,7 @@
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
+from uuid import UUID
 
 import httpx2
 from pydantic import BaseModel, ValidationError
@@ -23,6 +24,30 @@ class ToolExecutionError(Exception):
         self.message = message
 
 
+# 本地工具和动态工具共用同一份描述与调用契约。
+class RegisteredTool(Protocol):
+    @property
+    def name(self) -> str:
+        ...
+
+    @property
+    def description(self) -> str:
+        ...
+
+    @property
+    def read_only(self) -> bool:
+        ...
+
+    def input_schema(self) -> dict[str, Any]:
+        ...
+
+    async def invoke(
+        self,
+        arguments: str,
+    ) -> Mapping[str, object]:
+        ...
+
+
 @dataclass(frozen=True)
 class ToolSpec[TArgs: BaseModel]:
     name: str
@@ -35,35 +60,72 @@ class ToolSpec[TArgs: BaseModel]:
     # 只读属性由服务端声明，不交给模型填写。
     read_only: bool = False
 
-    # 从执行时使用的参数模型生成 Schema，保持描述与校验规则一致。
-    def definition(self) -> dict[str, object]:
-        return {
-            "type": "function",
-            "function": {
-                "name": self.name,
-                "description": self.description,
-                "parameters": self.args_model.model_json_schema(),
-            },
-        }
+    def input_schema(self) -> dict[str, Any]:
+        return self.args_model.model_json_schema()
+
+    # 本地工具沿用强类型参数，统一结果只在 Registry 外层包装一次。
+    async def invoke(
+        self,
+        arguments: str,
+    ) -> Mapping[str, object]:
+        try:
+            args = self.args_model.model_validate_json(arguments)
+        except ValidationError as exc:
+            raise ToolExecutionError(
+                "TOOL_INVALID_ARGUMENTS", "工具参数不符合要求，请检查参数名称和格式"
+            ) from exc
+
+        return await self.handler(args)
+
+
+@dataclass(frozen=True)
+class MCPOrigin:
+    server_id: UUID
+    remote_name: str
 
 
 class ToolRegistry:
     def __init__(self) -> None:
-        self._tools: dict[str, ToolSpec[Any]] = {}
+        self._tools: dict[str, RegisteredTool] = {}
+        self._origins: dict[str, MCPOrigin] = {}
+
+    # 只依据本轮注册表解析来源，模型不能自行提供服务标识。
+    def origin(self, name: str) -> MCPOrigin | None:
+        return self._origins.get(name)
+
+    @property
+    def names(self) -> frozenset[str]:
+        return frozenset(self._tools)
 
     # 拒绝同名注册，防止后加入的工具覆盖已有处理函数。
-    def register[TArgs: BaseModel](
+    def register(
         self,
-        tool: ToolSpec[TArgs],
+        tool: RegisteredTool,
+        *,
+        origin: MCPOrigin | None = None,
     ) -> None:
         if tool.name in self._tools:
             raise ValueError(f"Tool {tool.name!r} is already registered")
 
         self._tools[tool.name] = tool
+        if origin is not None:
+            self._origins[tool.name] = origin
 
     # 只向模型公布当前注册表允许调用的工具。
     def definitions(self) -> list[dict[str, object]]:
-        return [tool.definition() for tool in self._tools.values()]
+        definitions: list[dict[str, object]] = []
+        for tool in self._tools.values():
+            definitions.append(
+                {
+                    "type": "function",
+                    "function": {
+                        "name": tool.name,
+                        "description": tool.description,
+                        "parameters": tool.input_schema(),
+                    },
+                }
+            )
+        return definitions
 
     # 收到完整参数后按名称分发，区分模型入参错误与工具执行错误。
     async def execute(
@@ -76,14 +138,7 @@ class ToolRegistry:
             return tool_error("TOOL_NOT_FOUND", "工具不存在或未开放")
 
         try:
-            args = tool.args_model.model_validate_json(arguments)
-        except ValidationError:
-            return tool_error(
-                "TOOL_INVALID_ARGUMENTS", "工具参数不符合要求，请检查参数名称和格式"
-            )
-
-        try:
-            result = await tool.handler(args)
+            result = await tool.invoke(arguments)
         except ToolExecutionError as exc:
             return tool_error(exc.code, exc.message)
         except httpx2.TimeoutException:
@@ -136,7 +191,7 @@ class ToolRegistry:
                 {
                     "name": tool.name,
                     "description": tool.description,
-                    "inputSchema": tool.args_model.model_json_schema(),
+                    "inputSchema": tool.input_schema(),
                 }
             )
         return {"tools": tools}

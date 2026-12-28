@@ -21,6 +21,11 @@ const current = computed(() => props.steps.find(step => step.state === 'running'
 const number = new Intl.NumberFormat('zh-CN')
 
 function toolName(step: RunStep) {
+  if (step.mcp_tool) {
+    if (step.mcp_tool === 'get_npm_latest') return 'MCP · 查询 npm 版本'
+    if (step.mcp_tool === 'get_github_release') return 'MCP · 查询 GitHub 发布记录'
+    return 'MCP · ' + step.mcp_tool
+  }
   if (step.name === 'read_skill') return '激活技能'
   if (step.name === 'read_skill_resource') return '读取技能资料'
   if (step.name === 'get_npm_latest') return '查询 npm 版本'
@@ -105,7 +110,8 @@ function source(url?: string | null) {
         </button>
         <div v-if="selected === step.key" class="inspector">
           <p v-if="detail(step)" class="description">{{ detail(step) }}</p>
-          <p class="identity">{{ step.iteration === 0 ? '首次决策前' : '第 ' + step.iteration + ' 次决策' }} · {{ step.name }}<template v-if="step.error_code"> · {{ step.error_code }}</template></p>
+          <p class="identity">{{ step.iteration === 0 ? '首次决策前' : '第 ' + step.iteration + ' 次决策' }} · {{ step.mcp_tool || step.name }}<template v-if="step.error_code"> · {{ step.error_code }}</template></p>
+          <p v-if="step.mcp_server_id" class="identity">MCP 服务 · {{ step.mcp_server_id }}</p>
           <p v-if="step.usage">输入 {{ number.format(step.usage.prompt_tokens) }} · 输出 {{ number.format(step.usage.completion_tokens) }} tokens</p>
           <a v-if="source(step.source)" :href="source(step.source)" target="_blank" rel="noopener noreferrer">
             查看{{ step.name === 'get_npm_latest' ? ' npm ' : ' GitHub ' }}来源<ArrowUpRight />
@@ -141,7 +147,7 @@ li:not(:last-child)::after {
 }
 .step { margin-left: -5px; padding: 0 5px; width: calc(100% + 10px); min-height: 36px; justify-content: flex-start }
 .node { color: var(--tint); width: 16px; height: 16px }
-.caption { font-size: 13px; color: var(--ink); line-height: 1.5 }
+.caption { font-size: 13px; color: var(--ink); line-height: 1.5; overflow-wrap: anywhere }
 .tag { color: var(--secondary); line-height: 1.5 }
 .timing { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; min-width: 108px; margin-left: auto }
 .step:not(:has(.timing)) .chevron { margin-left: auto }

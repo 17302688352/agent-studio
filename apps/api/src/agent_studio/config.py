@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -43,6 +44,11 @@ class RuntimeSettings(BaseSettings):
         "get_npm_latest",
         "get_github_release",
     })
+
+    # 仅针对平台内置 stdio 服务。按 Agent 显式授予原名，空配置不开子进程。
+    mcp_grants: dict[UUID, frozenset[str]] = Field(default_factory=dict)
+    # 旧技能的业务名到本服务工具名的映射。映射本身不授予执行权。
+    mcp_skill_aliases: dict[ToolName, str] = Field(default_factory=dict)
 
 
 class DatabaseSettings(BaseSettings):

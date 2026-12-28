@@ -229,6 +229,8 @@ async def save_agent_draft(
     session: AsyncSession,
     agent_id: UUID,
     data: AgentDraftSave,
+    *,
+    available_tools: frozenset[str] | None = None,
 ) -> AgentDraftRead:
     # 1. 校验 model_key 是否属于可用模型
     if get_model_option(data.draft.model_key) is None:
@@ -243,6 +245,7 @@ async def save_agent_draft(
             session,
             agent_id=agent_id,
             version_ids=[binding.version_id for binding in data.draft.skills],
+            available_tools=available_tools,
         )
 
         # 4. 执行带 revision 条件的原子 UPDATE

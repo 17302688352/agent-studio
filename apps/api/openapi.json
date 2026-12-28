@@ -545,6 +545,29 @@
             "title": "Kind",
             "type": "string"
           },
+          "mcp_server_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mcp Server Id"
+          },
+          "mcp_tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mcp Tool"
+          },
           "name": {
             "title": "Name",
             "type": "string"

@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,6 +35,7 @@ from agent_studio.agents.service import (
 from agent_studio.chat import stream_reply
 from agent_studio.chat_http import SSE_RESPONSE, sse_response
 from agent_studio.database import get_session
+from agent_studio.mcp.runtime import resolve_tool_access
 from agent_studio.skills.bindings import SkillBindingError
 
 NOT_FOUND = {404: {"model": AgentError, "description": "Agent 不存在或已归档"}}
@@ -179,10 +180,14 @@ async def get_agent_draft_endpoint(
 async def save_agent_draft_endpoint(
     agent_id: UUID,
     body: AgentDraftSave,
+    request: Request,
     session: AsyncSession = Depends(get_session),
 ) -> AgentDraftRead:
     try:
-        return await save_agent_draft(session, agent_id, body)
+        access = resolve_tool_access(agent_id, request.app.state.mcp)
+        return await save_agent_draft(
+            session, agent_id, body, available_tools=access.dependencies,
+        )
     except AgentModelNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

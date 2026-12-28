@@ -1,6 +1,8 @@
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
+from agent_studio.tools.registry import MCPOrigin
+
 type Next[R] = Callable[[], Awaitable[R]]
 
 type Middleware[C, R] = Callable[
@@ -15,6 +17,7 @@ class ToolContext:
     call_id: str
     tool_name: str
     iteration: int
+    origin: MCPOrigin | None = None
 
 
 type ToolResult = dict[str, object]

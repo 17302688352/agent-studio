@@ -549,6 +549,10 @@ export interface components {
              * @enum {string}
              */
             kind: "model" | "tool";
+            /** Mcp Server Id */
+            mcp_server_id?: string | null;
+            /** Mcp Tool */
+            mcp_tool?: string | null;
             /** Name */
             name: string;
             /** Package */

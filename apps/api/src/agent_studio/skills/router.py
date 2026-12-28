@@ -1,12 +1,13 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_studio.agents.service import AgentNotFoundError
 from agent_studio.database import get_session
+from agent_studio.mcp.runtime import resolve_tool_access
 from agent_studio.skills.schemas import (
     SkillDependencyCheck,
     SkillError,
@@ -121,12 +122,16 @@ async def set_skill_version_enabled_endpoint(
     },
 )
 async def check_skill_dependencies_endpoint(
+    request: Request,
     version_id: UUID,
     agent_id: UUID,
     session: AsyncSession = Depends(get_session),
 ) -> SkillDependencyCheck:
     try:
-        result = await check_skill_dependencies(session, version_id, agent_id)
+        access = resolve_tool_access(agent_id, request.app.state.mcp)
+        result = await check_skill_dependencies(
+            session, version_id, agent_id, available_tools=access.dependencies,
+        )
     except AgentNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

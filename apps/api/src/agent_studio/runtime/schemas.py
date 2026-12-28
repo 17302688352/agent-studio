@@ -64,6 +64,8 @@ class RunStep(BaseModel):
     iteration: int
     name: str
     state: Literal["running", "tools", "answer", "limit", "success", "error"]
+    mcp_server_id: UUID | None = None
+    mcp_tool: str | None = None
     duration_ms: int | None = None
     usage: TokenUsage | None = None
     package: str | None = None

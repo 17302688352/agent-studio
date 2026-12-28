@@ -45,6 +45,17 @@ def tool_outcome(
 ) -> RunStep:
     data = result.get("data")
     if result.get("ok") and isinstance(data, dict):
+        # MCP 结果可来自第三方，仅展示受控摘要，禁止把原始响应或任意链接写入历史。
+        if step.mcp_server_id is not None:
+            fields = {}
+            if step.mcp_tool in ("get_npm_latest", "get_github_release"):
+                for key in ("package", "version"):
+                    value = data.get(key)
+                    if isinstance(value, str) and len(value) <= 64:
+                        fields[key] = value
+            return step.model_copy(update=dict(
+                state="success", duration_ms=duration_ms, summary="MCP 工具执行成功", **fields,
+            ))
         if step.name == "read_skill":
             name = data.get("name")
             if data.get("already_loaded") is True:
@@ -93,9 +104,12 @@ async def execute_single_tool(
     activation_reason: SkillActivationReason | None = None,
 ) -> ToolResult:
 
+    origin = registry.origin(call.name)
     step = RunStep(
         key=f"tool-{iteration}-{index}", kind="tool", iteration=iteration,
-        name=public_tool_name(call.name), state="running",
+        name=call.name if origin else public_tool_name(call.name), state="running",
+        mcp_server_id=origin.server_id if origin else None,
+        mcp_tool=origin.remote_name if origin else None,
     )
 
     if on_step:
@@ -108,6 +122,7 @@ async def execute_single_tool(
         call_id=call.id,
         tool_name=call.name,
         iteration=iteration,
+        origin=origin,
     )
 
     # 中间件放行后才申请工具许可，内部重试不会重复进入中间件链。

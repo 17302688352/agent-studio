@@ -17,11 +17,13 @@ async def validate_skill_bindings(
     *,
     agent_id: UUID,
     version_ids: list[UUID],
+    available_tools: frozenset[str] | None = None,
 ) -> None:
     if not version_ids:
         return
 
-    available_tools = get_available_tools(agent_id)
+    if available_tools is None:
+        available_tools = get_available_tools(agent_id)
     stmt = (
         select(
             SkillVersion.id.label("id"),

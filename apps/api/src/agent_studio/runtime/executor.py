@@ -15,6 +15,7 @@ from agent_studio.agents.service import AgentRevisionConflictError
 from agent_studio.chat import ReplyDelta, ReplyDone, stream_reply
 from agent_studio.config import RuntimeSettings
 from agent_studio.exceptions import ModelError, ModelInvalidResponseError, ModelTimeoutError
+from agent_studio.mcp.runtime import MCPRuntime, resolve_tool_access
 from agent_studio.runtime.context import load_history
 from agent_studio.runtime.events import append_delta, append_progress
 from agent_studio.runtime.harness import (
@@ -36,14 +37,12 @@ from agent_studio.runtime.tool_middleware import (
     build_tool_policy,
 )
 from agent_studio.skills.runtime import (
-    SKILL_TOOL_NAMES,
     SkillRuntime,
     build_skill_prompt,
     load_skill_catalog,
     parse_skill_command,
     plan_skill_activations,
 )
-from agent_studio.tools import build_tool_registry, get_available_tools
 from agent_studio.tools.registry import ToolExecutionError
 
 logger = logging.getLogger(__name__)
@@ -56,6 +55,7 @@ async def execute_turn(
     agent_id: UUID,
     turn_id: UUID,
     started_at: float,
+    mcp: MCPRuntime | None = None,
 ) -> None:
     async with session_factory() as session:
         turn = await start_turn(session, turn_id)
@@ -125,12 +125,12 @@ async def execute_turn(
                             parts.clear()
 
                     settings = RuntimeSettings()
-                    allowed_tools = get_available_tools(agent_id, settings=settings)
+                    access = resolve_tool_access(agent_id, mcp, settings)
                     # 先按业务工具权限筛选技能，读取技能本身不能满足业务依赖。
                     catalog = await load_skill_catalog(
                         session,
                         bindings=snapshot.skills,
-                        available_tools=allowed_tools,
+                        available_tools=access.dependencies,
                     )
 
                     # 即使目录为空，也要先拒绝无效的显式技能请求。
@@ -138,10 +138,9 @@ async def execute_turn(
                     plans = plan_skill_activations(catalog, explicit_name)
 
                     # 有技能的普通 Agent 也走 Loop，原调试 Agent 保留空工具时的决策时间线。
-                    if str(agent_id) == settings.tool_agent_id or catalog:
-                        registry = build_tool_registry(allowed_tools)
+                    if str(agent_id) == settings.tool_agent_id or access.remote or catalog:
+                        registry = access.registry()
                         system_prompt = snapshot.system_prompt
-                        execution_tools = allowed_tools
 
                         if catalog:
                             # 注册表与策略只为当前 Turn 增加两个读取工具，草稿保持不变。
@@ -150,8 +149,8 @@ async def execute_turn(
                                 catalog=catalog,
                             )
                             skill_runtime.register_tools(registry)
-                            execution_tools = allowed_tools | SKILL_TOOL_NAMES
                             system_prompt += "\n\n" + build_skill_prompt(catalog)
+                            system_prompt += access.skill_prompt()
 
                         # 审计放在策略外层，拒绝和异常也会经过审计收尾。
                         tool_middlewares = (
@@ -159,7 +158,7 @@ async def execute_turn(
                                 agent_id=agent_id,
                                 turn_id=turn.id,
                             ),
-                            build_tool_policy(execution_tools),
+                            build_tool_policy(registry.names),
                         )
                         if plans:
                             loaded = await activate_initial_skills(

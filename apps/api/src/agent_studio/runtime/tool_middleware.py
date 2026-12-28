@@ -81,6 +81,11 @@ def build_tool_audit(
                 "outcome": outcome,
                 "duration_ms": duration_ms,
             }
+            if context.origin is not None:
+                record.update(
+                    tool=context.origin.remote_name,
+                    mcp_server_id=str(context.origin.server_id),
+                )
             logger.info("%s", json.dumps(record, ensure_ascii=False))
 
     return audit

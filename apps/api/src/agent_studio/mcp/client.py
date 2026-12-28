@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import sys
 from contextlib import suppress
 from typing import Any
@@ -15,6 +16,10 @@ class MCPError(Exception):
     def __init__(self, code: int, message: str):
         super().__init__(message)
         self.code = code
+
+
+class MCPClientUnavailableError(RuntimeError):
+    """进程未就绪或已关闭，不能继续发送请求。"""
 
 
 class MCPClient:
@@ -33,6 +38,10 @@ class MCPClient:
         self._next_id = 1
         self._closed = False
 
+    @property
+    def connected(self) -> bool:
+        return not self._closed and self._process is not None and self._process.returncode is None
+
     # 创建进程期间也持有锁，防止重复启动或关闭时漏掉仍在创建的子进程。
     async def start(self) -> None:
         async with self._lifecycle_lock:
@@ -48,6 +57,11 @@ class MCPClient:
                 "-u",
                 "-m",
                 "agent_studio.mcp.server",
+                # 内置工具只需系统环境，不向子进程传递模型、数据库或授权配置。
+                env={
+                    key: value for key, value in os.environ.items()
+                    if not key.upper().startswith(("ARK_", "DB_", "POSTGRES_", "STUDIO_"))
+                },
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
             )
@@ -64,17 +78,17 @@ class MCPClient:
         timeout: float = 30.0,
     ) -> dict[str, Any]:
         if self._closed:
-            raise RuntimeError("MCP client is closed")
+            raise MCPClientUnavailableError("MCP client is closed")
 
         process = self._process
         if process is None:
-            raise RuntimeError("MCP server process has not been started")
+            raise MCPClientUnavailableError("MCP server process has not been started")
         if process.returncode is not None:
-            raise RuntimeError(
+            raise MCPClientUnavailableError(
                 f"MCP server process exited with code {process.returncode}"
             )
         if process.stdin is None or process.stdin.is_closing():
-            raise RuntimeError("MCP server stdin is not available")
+            raise MCPClientUnavailableError("MCP server stdin is not available")
 
         request_id = self._next_id
         self._next_id += 1

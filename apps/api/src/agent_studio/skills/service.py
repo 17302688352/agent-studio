@@ -218,6 +218,8 @@ async def check_skill_dependencies(
     session: AsyncSession,
     version_id: UUID,
     agent_id: UUID,
+    *,
+    available_tools: frozenset[str] | None = None,
 ) -> SkillDependencyCheck | None:
     async with session.begin():
         policy = await session.get(SkillVersionPolicy, version_id)
@@ -237,7 +239,8 @@ async def check_skill_dependencies(
         optional = set(policy.optional_tools)
 
     # 结束读事务后再取运行配置，避免读取环境文件时持有数据库连接。
-    available_tools = get_available_tools(agent_id)
+    if available_tools is None:
+        available_tools = get_available_tools(agent_id)
     missing_required = required - available_tools
     missing_optional = optional - available_tools
 
