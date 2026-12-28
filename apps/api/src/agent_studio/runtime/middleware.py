@@ -1,5 +1,6 @@
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from hashlib import sha256
 
 from agent_studio.tools.registry import MCPOrigin
 
@@ -18,6 +19,11 @@ class ToolContext:
     tool_name: str
     iteration: int
     origin: MCPOrigin | None = None
+
+    # 调试只展示模型调用 ID 的短摘要，原始值仅用于给模型回填工具结果。
+    @property
+    def call_ref(self) -> str:
+        return sha256(self.call_id.encode("utf-8")).hexdigest()[:12]
 
 
 type ToolResult = dict[str, object]

@@ -112,9 +112,12 @@ function source(url?: string | null) {
           <p v-if="detail(step)" class="description">{{ detail(step) }}</p>
           <p class="identity">{{ step.iteration === 0 ? '首次决策前' : '第 ' + step.iteration + ' 次决策' }} · {{ step.mcp_tool || step.name }}<template v-if="step.error_code"> · {{ step.error_code }}</template></p>
           <p v-if="step.mcp_server_id" class="identity">MCP 服务 · {{ step.mcp_server_id }}</p>
+          <p v-if="step.model_call_ref" class="identity">
+            模型调用 · {{ step.model_call_ref }}<template v-if="step.mcp_request_id != null">　RPC #{{ step.mcp_request_id }}</template>
+          </p>
           <p v-if="step.usage">输入 {{ number.format(step.usage.prompt_tokens) }} · 输出 {{ number.format(step.usage.completion_tokens) }} tokens</p>
           <a v-if="source(step.source)" :href="source(step.source)" target="_blank" rel="noopener noreferrer">
-            查看{{ step.name === 'get_npm_latest' ? ' npm ' : ' GitHub ' }}来源<ArrowUpRight />
+            查看{{ (step.mcp_tool || step.name) === 'get_npm_latest' ? ' npm ' : ' GitHub ' }}来源<ArrowUpRight />
           </a>
         </div>
       </li>

@@ -65,6 +65,8 @@ def build_error(
 # 只公布当前服务实际实现的能力，具体工具由 tools/list 列举。
 def discover_server() -> dict[str, Any]:
     return {
+        "cacheScope": "private",
+        "ttlMs": 0,
         "supportedVersions": [PROTOCOL_VERSION],
         "capabilities": {
             "tools": {},
@@ -179,7 +181,10 @@ async def dispatch(
         case "server/discover":
             return build_result(request_id, discover_server())
         case "tools/list":
-            return build_result(request_id, registry.list_tools())
+            # 工具目录可能受身份和授权影响，显式声明私有且立即过期。
+            return build_result(request_id, {
+                **registry.list_tools(), "cacheScope": "private", "ttlMs": 0,
+            })
         case "tools/call":
             name = params.get("name")
             arguments = params.get("arguments", {})

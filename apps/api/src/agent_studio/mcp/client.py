@@ -3,6 +3,7 @@ import json
 import os
 import sys
 from contextlib import suppress
+from contextvars import ContextVar
 from typing import Any
 
 from agent_studio.mcp.protocol import (
@@ -10,6 +11,10 @@ from agent_studio.mcp.protocol import (
     build_request,
     encode_message,
 )
+
+
+# 同一连接可以并发使用，只有发起调用的任务能看到自己发出的 RPC 序号。
+current_tool_rpc: ContextVar[int | None] = ContextVar("current_tool_rpc", default=None)
 
 
 class MCPError(Exception):
@@ -23,6 +28,9 @@ class MCPClientUnavailableError(RuntimeError):
 
 
 class MCPClient:
+    # 只允许服务端代码选择启动模块，远端工具参数不能指定命令。
+    server_module = "agent_studio.mcp.server"
+
     def __init__(self) -> None:
         self._lifecycle_lock = asyncio.Lock()
         self._process: asyncio.subprocess.Process | None = None
@@ -56,7 +64,7 @@ class MCPClient:
                 sys.executable,
                 "-u",
                 "-m",
-                "agent_studio.mcp.server",
+                self.server_module,
                 # 内置工具只需系统环境，不向子进程传递模型、数据库或授权配置。
                 env={
                     key: value for key, value in os.environ.items()
@@ -111,6 +119,8 @@ class MCPClient:
                     encode_message(message)
                 )
 
+                if method == "tools/call":
+                    current_tool_rpc.set(request_id)
                 await process.stdin.drain()
 
                 return await future

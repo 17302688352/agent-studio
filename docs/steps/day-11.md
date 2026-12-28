@@ -17,7 +17,7 @@
 | 11.9 | Agent 逐工具绑定、授权与 Skill 联动 | 草稿可恢复，运行时可撤权，时间线能定位真实服务 | 按实测 |
 | 11.10 | 第三方服务端到端验收 | 无需修改业务代码，验证真实使用、故障与恢复 | 按实测 |
 
-前五步预计 6.75～8.75 小时。11.5 结束时按实际互通情况复估后五步。11.10 验收后再结束 D11，余项写进进度，不能移到 D12 或产品打磨阶段。
+11.5 已确认 stdio 工具适配和执行链可复用。后五步预计再用 12～17 小时，11.6 和 11.7 各约 3～4 小时，11.8 约 2～3 小时，11.9 约 3～4 小时，11.10 约 1～2 小时。第三方认证与断连恢复是主要不确定项。11.10 验收后再结束 D11，余项写进进度，不能移到 D12 或产品打磨阶段。
 
 ## 11.1 · 一次调用经过哪些边界
 
@@ -231,11 +231,49 @@ STUDIO_MCP_SKILL_ALIASES='{"get_npm_latest":"get_npm_latest"}'
 
 **面试追问**　为什么模型只看见已授权工具仍需要执行时拦截？工具列表只影响模型如何选择，执行前检查才决定平台会不会发请求。为什么不用整份工具目录满足 Skill 依赖？服务可提供某项能力，不代表该 Agent 拥有权限。
 
-## 11.5 · SDK 互通和真实模型验收
+## 11.5 · 独立 SDK 互通与 Studio 实测
 
-- 记录双方支持的协议版本与 SDK 版本。分别用独立 SDK 客户端访问自建 Server、自研 Client 访问兼容的独立服务，完成发现、列举、真实调用和错误返回。互通受阻时记录具体缺口。
-- 按项目验收授权，从 Studio 让真实 Agent 查 npm，再根据返回版本查 GitHub。关联模型调用 ID、MCP 请求 ID 和 Turn 时间线，核对实际来源、权限、延迟、累计 Token 和进程回收。保留 D07 同题对照，区分真实调用和受控故障。
-- 复盘客户端如何匹配响应、谁释放连接、SDK 能替代哪些内部实现。11.6 复用客户端接口，避免另建一套工具注册和执行链。
+用另一套协议实现分别检查自研两端，再用 Studio 的真实对话确认模型选了什么工具、调用发到哪里、结果怎样进入下一次决策。
+
+### 先把模型拿掉，交叉检查两端
+
+在 apps/api 运行 `uv run --locked python -m scripts.check_mcp_interop`。已缓存依赖时可以加 `--offline`，只限制 uv 解析依赖，脚本仍会访问真实 npm。开发依赖锁定 [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) 2.4.1。该命令不消耗模型 Token，不加入日常离线 CI。
+
+| 独立进程组合 | 发现及调用 | 故障实测 |
+| --- | --- | --- |
+| 官方 Client → 自研 Server | 命中 2026-07-28，列出 npm、GitHub，调用 get_npm_latest 得到 vue 3.5.48 与来源 | 非法包名返回 isError，未知工具返回 JSON-RPC -32602 |
+| 自研 Client → [SDK Server](../../apps/api/scripts/mcp_sdk_server.py) | 同一协议版本，SDK 自行生成 lookup_npm_version 的 Schema。平台动态注册并查询到同一版本及来源 | Registry 拒绝非法包名。绕过 Registry 单独发出错误报文，该 SDK 对非法参数和未知工具均返回 isError |
+
+**实际踩坑**　自研两端都能接受缺少缓存声明的目录，官方 Client 首次列举工具时报校验错误。按 [MCP Schema](https://modelcontextprotocol.io/specification/2026-07-28/schema) 为发现及工具列表补充 `cacheScope: private` 和 `ttlMs: 0`，重新交叉验证通过。平台沿用 11.4 的启动发现机制，配置变更后需要重新发现，尚无实时刷新。协议对端独立，两套 Server 共用 npm 业务查询函数。此次只验证所用的 stdio 工具子集。
+
+### 再接回 Studio，跟随一个 Turn
+
+在隔离库 agent_studio_migrations 创建两个临时 Agent。仅在验收进程给一方设置 STUDIO_MCP_GRANTS，另一方用 STUDIO_TOOL_AGENT_ID 和 STUDIO_ALLOWED_TOOLS 授权本地实现。均只允许 npm、GitHub。两者使用同一提示词、deepseek-v4-1-flash-economy-261017、最多 4 次决策、总预算 95 秒、单工具 23 秒、输出上限 800 Token。浏览器打开临时 Studio 5186，经代理访问 API 8215，在编辑器的「调试」发送同题。
+
+> 请先查 Vue 在 npm 上的 latest 版本，再用返回的精确版本查询 GitHub 发布记录。用两行简答，给出版本号和一条具体变更。
+
+1. API 启动时由 lifespan 托管 stdio 子进程。新连接先发 server/discover 和 tools/list，本次分别占用 RPC #1、#2。此时还没有 Turn，也没有模型调用。
+2. Studio 提交问题后创建 Turn，订阅 SSE。后台任务读取草稿、历史和授权，组装本轮 Registry。MCP 组只发布已授权的别名和参数 Schema，模型接触不到启动命令。
+3. 第一次决策返回查 vue 的工具请求。审计、权限、预算和参数校验依次通过，适配器将别名还原为 get_npm_latest。Client 先登记等待者，再写入 #3。Server 查 npm 后回传 3.5.48，读循环按 #3 找到对应 Future。Loop 用模型原始 tool_call_id 回填结果。
+4. 第二次决策已经知道版本，发出 get_github_release，#4 据此核对 v3.5.48 并读取对应 CHANGELOG。前后两次有数据依赖，先查版本能避免模型猜测。当前顺序由模型遵循提示词决定，强制业务顺序需要单独的确定性执行机制。
+5. 第三次决策拿到两份证据，输出正文并停止。每步开始和结束均写事件，Studio 按步骤键合并，SSE 实时展示。刷新后进入调试，展开「执行过程」再点 GitHub，仍能看到相同摘要、RPC #4 和来源。
+
+| 实测路径 | 决策 Token | npm / GitHub 耗时 | Turn 持久化耗时 | 结果 |
+| --- | --- | --- | ---: | --- |
+| 自研 stdio MCP | 760 + 944 + 1,552 = 3,256 | 1,226 / 2,328 ms | 8.395 s | Vue 3.5.48，#16640 |
+| D07 本地函数 | 692 + 840 + 1,455 = 2,987 | 901 / 1,579 ms | 6.700 s | Vue 3.5.48，#16503 |
+
+两组共 6 次方舟请求，输入 5,787、输出 456，合计 6,243 Token。两个变更都出现在工具截取的 [v3.5.48 更新日志](https://github.com/vuejs/core/blob/v3.5.48/CHANGELOG.md) 前五条内。单次对照受模型生成及上游网络影响，不能把耗时差归因于 stdio。表中以数据库 finished_at 减 created_at 计时，浏览器实时计时还包含界面与传输延迟。
+
+### 怎样定位一次调用
+
+- Turn ID 关联一次用户提问。模型的 tool_call_id 将工具结果配回对应请求，时间线只存其 SHA-256 前 12 位。RPC ID 匹配同一连接内的请求与响应。排障时结合 Turn、服务、步骤和摘要查询。MCP 组审计与历史中的两对值为 `ec2600767fde / #3`、`05fb8a4876e9 / #4`，本地工具没有 RPC 编号。
+- [Client](../../apps/api/src/agent_studio/mcp/client.py) 写出请求后将编号存入当前任务的 ContextVar，类似 Node.js 的 AsyncLocalStorage。[Loop](../../apps/api/src/agent_studio/runtime/loop.py) 进入中间件前清空，结束时恢复。一个逻辑工具步骤只显示最近一次发出的 RPC。拒绝或本地校验失败没有 RPC。展示来源还需匹配内置服务身份、工具名和允许的 URL 前缀。
+- 并发定向验收使用一条真实 stdio 连接同时查 vue 和 vite，两个 RPC 独立，另两次受控拒绝返回 TOOL_FORBIDDEN 和 TOOL_INVALID_ARGUMENTS，未多发请求。四条审计与步骤一致。替换为其他服务 ID 后，同名工具无法写入依赖来源。子进程退出码 0，pending 为 0。
+- 两个 Turn 各 38 条连续事件，10 条 step、27 条 delta、1 条 terminal。临时 API 关闭后连接断开，pending 与后台任务均为 0，两个端口和子进程已回收。按临时 ID 清除 76 条事件、2 个 Turn、2 个会话、2 个 Agent，隔离库恢复至 6 个 Agent、0 个 Turn。
+- 根目录 `pnpm api:generate`、`pnpm api:check`、`pnpm --dir apps/studio run build` 通过。apps/api 运行 `uv lock --check --offline` 和 `uv run --locked --offline python -m pytest -q tests/test_middleware.py tests/test_harness.py`，10 项通过。
+
+**面试追问**　换成 SDK 后谁负责什么？SDK 可负责协议编码、传输、请求匹配与会话关闭。平台决定哪个 Agent 能看见和执行哪些工具、每次能用多少预算、结果如何回填、何时释放连接、哪些信息能进入历史。11.6 将沿用工具适配接口，HTTP、连接授权及断连恢复尚待验证。
 
 ## 11.6 · Streamable HTTP 与连接授权
 

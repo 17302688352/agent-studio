@@ -4,6 +4,7 @@ import logging
 from time import perf_counter
 from uuid import UUID
 
+from agent_studio.mcp.client import current_tool_rpc
 from agent_studio.runtime.middleware import (
     Next,
     ToolContext,
@@ -85,6 +86,8 @@ def build_tool_audit(
                 record.update(
                     tool=context.origin.remote_name,
                     mcp_server_id=str(context.origin.server_id),
+                    model_call_ref=context.call_ref,
+                    mcp_request_id=current_tool_rpc.get(),
                 )
             logger.info("%s", json.dumps(record, ensure_ascii=False))
 

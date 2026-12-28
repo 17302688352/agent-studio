@@ -14,6 +14,8 @@ from agent_studio.chat import (
     stream_decision,
 )
 from agent_studio.exceptions import ModelInvalidResponseError
+from agent_studio.mcp.client import current_tool_rpc
+from agent_studio.mcp.runtime import DEPENDENCY_SERVER_ID
 from agent_studio.runtime.harness import (
     AgentTimeoutError,
     IterationLimitError,
@@ -48,11 +50,19 @@ def tool_outcome(
         # MCP 结果可来自第三方，仅展示受控摘要，禁止把原始响应或任意链接写入历史。
         if step.mcp_server_id is not None:
             fields = {}
-            if step.mcp_tool in ("get_npm_latest", "get_github_release"):
+            if step.mcp_server_id == DEPENDENCY_SERVER_ID and step.mcp_tool in (
+                "get_npm_latest", "get_github_release",
+            ):
                 for key in ("package", "version"):
                     value = data.get(key)
                     if isinstance(value, str) and len(value) <= 64:
                         fields[key] = value
+                source = data.get("source")
+                if isinstance(source, str) and source.startswith((
+                    "https://registry.npmjs.org/", "https://github.com/",
+                    "https://raw.githubusercontent.com/",
+                )):
+                    fields["source"] = source
             return step.model_copy(update=dict(
                 state="success", duration_ms=duration_ms, summary="MCP 工具执行成功", **fields,
             ))
@@ -105,11 +115,19 @@ async def execute_single_tool(
 ) -> ToolResult:
 
     origin = registry.origin(call.name)
+    context = ToolContext(
+        call_id=call.id,
+        tool_name=call.name,
+        iteration=iteration,
+        origin=origin,
+    )
+
     step = RunStep(
         key=f"tool-{iteration}-{index}", kind="tool", iteration=iteration,
         name=call.name if origin else public_tool_name(call.name), state="running",
         mcp_server_id=origin.server_id if origin else None,
         mcp_tool=origin.remote_name if origin else None,
+        model_call_ref=context.call_ref if iteration > 0 and (origin or call.name in registry.names) else None,
     )
 
     if on_step:
@@ -117,13 +135,6 @@ async def execute_single_tool(
 
     # 展示整次逻辑调用的耗时，包括中间件、等待许可和重试退避。
     started = perf_counter()
-
-    context = ToolContext(
-        call_id=call.id,
-        tool_name=call.name,
-        iteration=iteration,
-        origin=origin,
-    )
 
     # 中间件放行后才申请工具许可，内部重试不会重复进入中间件链。
     async def execute() -> ToolResult:
@@ -134,11 +145,18 @@ async def execute_single_tool(
             budget=budget,
         )
 
-    result = await run_chain(
-        context=context,
-        middlewares=tool_middlewares,
-        handler=execute,
-    )
+    # 先清空上次调用的序号。权限拒绝和本地参数错误都不应产生 RPC 标识。
+    token = current_tool_rpc.set(None)
+    try:
+        result = await run_chain(
+            context=context,
+            middlewares=tool_middlewares,
+            handler=execute,
+        )
+        if origin is not None:
+            step = step.model_copy(update={"mcp_request_id": current_tool_rpc.get()})
+    finally:
+        current_tool_rpc.reset(token)
 
     if on_step:
         outcome = tool_outcome(

@@ -545,6 +545,17 @@
             "title": "Kind",
             "type": "string"
           },
+          "mcp_request_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mcp Request Id"
+          },
           "mcp_server_id": {
             "anyOf": [
               {
@@ -567,6 +578,17 @@
               }
             ],
             "title": "Mcp Tool"
+          },
+          "model_call_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Call Ref"
           },
           "name": {
             "title": "Name",
