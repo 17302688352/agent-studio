@@ -179,7 +179,23 @@ uv run --locked cmd.exe /d /c 'python -m scripts.mcp_probe | python -u -m script
 
 迁移后复验原探针与 Server 入口、正式 Client 并发启动、发现与列举，正常退出且 pending 为空。相同诊断命令的 npm 仍返回 Vue 3.5.48，GitHub 返回 TOOL_RATE_LIMITED，核对匿名 API 额度剩余 0。已用受控结果确认诊断入口成功返回 0、工具失败返回 1。待配额恢复后补验迁移后的 GitHub 成功路径。
 
-**11.4-A 当前动手**　在 mcp/catalog.py 中将发现结果按稳定服务 ID 与原始工具名建立映射，过滤本轮未授权工具，生成模型可用别名并保留原始 inputSchema。服务展示名和模型别名不用于授权。先用真实发现结果和显式授权集合验收，11.7～11.9 由 Studio 保存的服务目录和 Agent 绑定提供数据。后续接入动态参数校验、Registry 与执行链。
+### 11.4-A 动态工具目录已验收
+
+[catalog.py](../../apps/api/src/agent_studio/mcp/catalog.py) 使用服务 ID 和原始名称做授权键。完整原名参与 UUIDv5，最多 27 个清洗后的字符用于可读前缀，整体不超过 64 个 ASCII 字符。展示名和模型别名不用于授权。11.7～11.9 由 Studio 保存的服务目录和 Agent 绑定提供数据。
+
+在 apps/api 用 `uv run --locked --offline python -u -` 启动两个独立的自建 stdio Server，以两个固定 UUID 模拟平台持久化的服务 ID。各自发现两个同名工具，共四个模型别名。倒序重建和新解释器重算保持一致。空权限、跨服务错配、部分及全部授权符合预期。比较原始 Schema、嵌套引用、枚举、必填、额外字段和版本正则，双向修改副本互不影响。
+
+临时验收代码从别名查回 server_id 和 remote_name，再从连接表选择 Client。A 查询 npm Vue 3.5.48，B 查询对应 GitHub 标签，核对只有目标 Client 的请求序号递增。GitHub 返回 TOOL_RATE_LIMITED，两进程退出码均为 0，pending 均为空。另用 B 的稳定 ID 启动新连接并单独授权 npm，返回 Vite 8.4.6。未调用方舟。
+
+内联边界验收覆盖两种清洗后同名、超长相同前缀、中文和表情、6 种非法元数据、已授权与未授权的重复声明。仅在受控实验中强制两个工具生成同一别名，确认拒绝覆盖。目录按服务构建，跨服务注册时仍需由 Registry 拒绝冲突。冻结 dataclass 只能防止属性重新赋值，Schema 副本仍需按只读方式使用。
+
+### 11.4-B 当前动手
+
+在 apps/api 已执行 `uv add "jsonschema>=4.22,<5" "referencing>=0.35,<1"`，`uv lock --check --offline` 通过。用发现的两份 Schema 独立验证合法参数及 required、enum、additionalProperties、pattern 拒绝路径。只发送发现和列举两个 RPC。另验证非法 Schema 和未解析引用会抛错。这些结果只覆盖依赖和 Schema，Registry 尚未接入。
+
+学习者修改 [tools/registry.py](../../apps/api/src/agent_studio/tools/registry.py)，新增 mcp/adapter.py。本地 ToolSpec 和 MCP 适配器提供一致的参数描述与调用方法。Registry 保留 definitions、list_tools、execute、can_retry 及统一结果，旧 Pydantic 模型、Skill 和本地 handler 继续工作。注册时按 [MCP Schema 规则](https://modelcontextprotocol.io/specification/2026-07-28/basic) 检查方言与结构，复用 Draft202012Validator。使用空 referencing.Registry 限制解析来源，保留文档内引用，禁止自动联网。请求时先验证模型参数，失败不得发出 tools/call。使用本轮授权目录和已建立连接，关闭仍由连接持有者负责。
+
+### 11.4 运行接入与验收范围
 
 1. **发现与命名**　将服务稳定 ID 与原始工具名作为工具身份，生成模型可用的唯一名称并保存反向映射。不同服务、本地工具和 Skill 内部工具同名时不覆盖。展示名称变化不改变原授权。
 2. **校验与执行**　复用 Tool Registry 的定义、分发与结果接口。本地工具沿用 Pydantic，MCP 工具按发现的 inputSchema 动态校验，保留引用、枚举和必填字段。未知或不支持的 Schema 给出原因。禁止为每个外部工具手写参数类或专用分支。
