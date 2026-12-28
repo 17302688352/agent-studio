@@ -389,11 +389,29 @@ STUDIO_MCP_HTTP_SERVERS='{"11111111-1111-4111-8111-111111111111":{"url":"https:/
 
 **面试追问**　为什么不用一个大事务保证一致性？PostgreSQL 事务无法回滚远端请求。把网络等待塞进行锁会占住连接并阻塞同服务的编辑。短事务配合修订号能拒绝过期快照，代价是冲突时需要重新发现。
 
-## 11.8 · Studio 管理中心
+## 11.8 · Studio MCP 管理中心已验收
 
-- 在能力库新增 MCP 服务列表，展示连接方式、启用状态、连通状态、工具数和刷新时间。支持创建、编辑、测试连接、启停与删除。stdio 选择服务端受信任的启动配置，不接收任意命令。
-- 服务详情提供工具搜索、参数说明、单工具试调、引用关系和失败反馈。刷新时展示新增、变更、移除及授权影响。对停用、删除和有副作用的试调明确影响并确认。
-- 在真实浏览器完成创建、刷新页面、编辑、试调、断连恢复和删除未引用服务。记录请求、结果与错误恢复，检查窄屏和表单未保存提示。
+从「能力库 → MCP 服务」或快速前往打开 [McpLibrary](../../apps/studio/src/features/mcp/McpLibrary.vue)。[SDK](../../packages/sdk/src/mcp.ts) 复用生成的 OpenAPI 类型，封装 11 个管理操作。浏览器只请求同源 Studio API，MCP 握手、会话和密钥均在 API 端处理。
+
+1. [useMcp](../../apps/studio/src/features/mcp/useMcp.ts) 分页读取摘要，再并行获取选中服务的详情和引用。切换时取消旧读取，避免慢响应盖住当前服务。浏览目录只查 PostgreSQL，远端宕机时仍能读上一次保存的定义。
+2. [ServerForm](../../apps/studio/src/features/mcp/ServerForm.vue) 保存名称、传输方式、受信启动配置或 HTTP 端点及凭据引用。改名保留目录，换连接前提示清空旧目录。修改携带 revision，冲突后放弃旧编辑并重新加载，不自动覆盖。
+3. [ServerPanel](../../apps/studio/src/features/mcp/ServerPanel.vue) 分开处理连接测试、发现预览、保存目录。前两者不写目录。预览按新增、变化、移除、未变化分组，统计受影响的引用。保存只发 revision，API 重新读取远端，短事务校验版本并更新目录。远端在两次读取间可能变化，以提交后重读的目录为准。正式刷新失败也会推进版本，保留旧目录供查看，恢复连接并成功刷新后才开放试调。
+4. [ToolTrial](../../apps/studio/src/features/mcp/ToolTrial.vue) 用必填属性生成 JSON 模板，用户确认后提交原始工具名、definition_id、revision 和参数。后端核对当前工具指纹和服务版本，复用 Registry、权限中间件与审计，最多执行一次。回执包含耗时、RPC 序号和请求 ID。连接丢失时结果可能未知，前端不重放。试调不经过模型，不创建 Turn，不写 Agent 授权。
+
+### 浏览器实测
+
+使用本机 Vite 5188 → FastAPI 8218 → PostgreSQL 隔离库 `agent_studio_migrations`，API 使用应用角色。真实外部请求仅查询公开数据，未调用方舟。
+
+| 场景 | 结果 |
+| --- | --- |
+| stdio 内置依赖查询 | 发现并保存 2 个工具，展开 Schema，试调 get_npm_latest 得到 Vue 3.5.48，RPC #3，1223 ms |
+| 本机带认证的 Streamable HTTP | 独立 SDK 端点发现 1 个工具，lookup_npm_version 返回 Vite 8.4.6，RPC #3，734 ms |
+| 公网匿名 HTTP | Cloudflare 文档服务 2 个工具，窄屏检索 Cloudflare Workers overview 返回结构化片段，RPC #3，3988 ms |
+| 断线与恢复 | SDK 预览完成后停服，提交失败，刷新页面仍有 1 个工具且试调禁用。恢复后握手成功仍需刷新，保存后恢复试调 |
+| 并发及引用 | 两个标签同时打开 r4，一个停用到 r5，另一个保存被拒，重载仍停用。隔离库临时插入一条引用，显示工具和 Agent 链接并阻止删除，解除后可删除 |
+| 交互 | 1280×760 双栏、390×844 列表和详情切换、工具检索、未保存保护、改名、启停、删除和页面重载。通过 `pnpm --dir apps/studio run build` |
+
+**面试追问**　为什么试调前既查 definition_id 又比指纹？前者标识库里这一次定义，能区分同名工具被移除后重建。后者防止远端在上次保存之后静默改变参数或语义。两者都通过，也只允许本次确认的试调。11.9 再实现 Agent 逐工具绑定和运行前复核。
 
 ## 11.9 · Agent 绑定与 Skill 联动
 

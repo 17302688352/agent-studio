@@ -13,6 +13,7 @@ export const router = createRouter({
     },
     { path: '/debug', name: 'debug', component: () => import('../ModelDebug.vue'), meta: { title: '模型调试' } },
     { path: '/skills', name: 'skills', component: () => import('../features/skills/SkillLibrary.vue'), meta: { title: '技能' } },
+    { path: '/mcp', name: 'mcp', component: () => import('../features/mcp/McpLibrary.vue'), meta: { title: 'MCP 服务' } },
     { path: '/:pathMatch(.*)*', redirect: '/agents' },
   ],
 })

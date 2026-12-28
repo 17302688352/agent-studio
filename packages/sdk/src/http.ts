@@ -3,13 +3,14 @@ import type { components } from './openapi'
 type ValidationIssue = Pick<components['schemas']['ValidationError'], 'loc' | 'msg'>
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string, readonly issue?: ValidationIssue) {
+  constructor(readonly status: number, message: string, readonly issue?: ValidationIssue,
+    readonly problem?: components['schemas']['Problem']) {
     super(message)
   }
 }
 
 export async function requestJSON<T>(url: string, options: {
-  method?: 'GET' | 'POST' | 'PATCH' | 'PUT'
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
   body?: object
   signal?: AbortSignal
 } = {}): Promise<T> {
@@ -27,7 +28,10 @@ export async function requestJSON<T>(url: string, options: {
     const issue = Array.isArray(first?.loc) && typeof first.msg === 'string'
       ? { loc: first.loc, msg: first.msg }
       : undefined
-    throw new ApiError(response.status, detail || response.statusText, issue)
+    const problem = typeof error?.detail?.code === 'string' && typeof error.detail.message === 'string'
+      ? error.detail as components['schemas']['Problem'] : undefined
+    throw new ApiError(response.status, problem?.message || detail || response.statusText, issue, problem)
   }
+  if (response.status === 204) return undefined as T
   return response.json()
 }

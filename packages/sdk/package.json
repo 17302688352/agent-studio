@@ -6,6 +6,7 @@
   "exports": {
     "./agents": "./src/agents.ts",
     "./skills": "./src/skills.ts",
+    "./mcp": "./src/mcp.ts",
     "./runtime": "./src/runtime.ts",
     "./sse": "./src/sse.ts",
     "./openapi": {
