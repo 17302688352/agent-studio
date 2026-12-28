@@ -1,17 +1,19 @@
+import asyncio
 import logging
 from dataclasses import dataclass
 from uuid import UUID
 
-from agent_studio.config import RuntimeSettings
+from agent_studio.config import MCPHTTPServer, RuntimeSettings
 from agent_studio.mcp.adapter import MCPToolAdapter
 from agent_studio.mcp.catalog import build_mcp_catalog
 from agent_studio.mcp.client import MCPClient, MCPError
+from agent_studio.mcp.http_client import StreamableHTTPClient
 from agent_studio.tools import build_tool_registry, get_available_tools
 from agent_studio.tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
 
-# 配置入口只连接内置依赖查询服务。此身份与服务展示名称、子进程 PID 无关。
+# 内置依赖查询服务的保留身份，不得由 HTTP 服务复用。
 DEPENDENCY_SERVER_ID = UUID("70d97ea4-de52-41b1-8919-f860337e9336")
 
 
@@ -21,9 +23,35 @@ class MCPRuntime:
     def __init__(self) -> None:
         self.client = MCPClient()
         self._tools: dict[str, MCPToolAdapter] = {}
+        self._http: dict[UUID, StreamableHTTPClient] = {}
+        self._http_tools: dict[UUID, dict[str, MCPToolAdapter]] = {}
 
-    # 启动时只编译显式配置过的工具。服务不可用时不影响本地工具和普通对话。
+    # 每个服务独立发现，单个服务不可用时保留其他工具和普通对话。
     async def start(self, settings: RuntimeSettings) -> None:
+        async with asyncio.TaskGroup() as group:
+            group.create_task(self._start_stdio(settings))
+            for sid, config in settings.mcp_http_servers.items():
+                if sid == DEPENDENCY_SERVER_ID:
+                    logger.warning("Reserved MCP server id rejected")
+                elif any(config.grants.values()):
+                    group.create_task(self._start_http(sid, config, settings.mcp_loopback_port))
+
+    async def _start_http(self, sid: UUID, config: MCPHTTPServer, port: int | None) -> None:
+        client = StreamableHTTPClient(config, loopback_port=port)
+        self._http[sid] = client
+        try:
+            raw = await client.start()
+            allowed = frozenset((sid, name) for names in config.grants.values() for name in names)
+            catalog = build_mcp_catalog(sid, raw, allowed)
+            self._http_tools[sid] = {
+                tool.remote_name: MCPToolAdapter(tool, client) for tool in catalog.values()
+            }
+        except (OSError, ValueError, MCPError, RuntimeError) as exc:
+            logger.warning("MCP HTTP discovery failed server=%s type=%s", sid, type(exc).__name__)
+            await client.close()
+            self._http.pop(sid, None)
+
+    async def _start_stdio(self, settings: RuntimeSettings) -> None:
         names = {name for granted in settings.mcp_grants.values() for name in granted}
         if not names:
             return
@@ -44,16 +72,30 @@ class MCPRuntime:
                 logger.warning("MCP configured tools unavailable count=%d", len(missing))
         except (OSError, ValueError, MCPError, RuntimeError) as exc:
             logger.warning("MCP discovery failed type=%s", type(exc).__name__)
-            await self.close()
+            await self.client.close()
 
     def authorized(self, names: frozenset[str]) -> dict[str, MCPToolAdapter]:
         if not self.client.connected:
             return {}
         return {key: tool for key, tool in self._tools.items() if key in names}
 
+    # 已有快照可用于恢复连接。按服务和原名筛选，授权不能跨同名工具复用。
+    def authorized_http(self, agent_id: UUID, settings: RuntimeSettings) -> dict[str, MCPToolAdapter]:
+        result = {}
+        for sid, tools in self._http_tools.items():
+            config = settings.mcp_http_servers.get(sid)
+            if not config or not self._http[sid].matches(config, settings.mcp_loopback_port):
+                continue
+            for name in config.grants.get(agent_id, ()):
+                if name in tools:
+                    result[tools[name].name] = tools[name]
+        return result
+
     async def close(self) -> None:
         self._tools.clear()
-        await self.client.close()
+        self._http_tools.clear()
+        await asyncio.gather(self.client.close(), *(client.close() for client in self._http.values()))
+        self._http.clear()
 
 
 @dataclass(frozen=True)
@@ -96,4 +138,6 @@ def resolve_tool_access(
         for key, name in settings.mcp_skill_aliases.items()
         if key not in local and name in remote
     }
+    if runtime:
+        remote.update(runtime.authorized_http(agent_id, settings))
     return ToolAccess(local, remote, aliases)

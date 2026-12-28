@@ -275,11 +275,52 @@ STUDIO_MCP_SKILL_ALIASES='{"get_npm_latest":"get_npm_latest"}'
 
 **面试追问**　换成 SDK 后谁负责什么？SDK 可负责协议编码、传输、请求匹配与会话关闭。平台决定哪个 Agent 能看见和执行哪些工具、每次能用多少预算、结果如何回填、何时释放连接、哪些信息能进入历史。11.6 将沿用工具适配接口，HTTP、连接授权及断连恢复尚待验证。
 
-## 11.6 · Streamable HTTP 与连接授权
+## 11.6 · Streamable HTTP 与连接授权已验收
 
-- 部署能实际访问的 Streamable HTTP 对端，复用 11.3 的调用接口和 11.4 的工具适配。至少对照一次 stdio 与 HTTP 的发现、调用、结构化结果和失败分类。兼容的 SDK 可承担传输细节，保留已验收的上层契约。
-- 服务端管理允许访问的目标、认证方式和凭据引用。校验目标地址与重定向，限制连接、请求时限和响应体积。浏览器、草稿、时间线和日志均不包含密钥。按部署环境限制管理入口，D16 前沿用本机管理边界。
-- 验证授权成功与失效、超时、断线、重新连接和关闭。重连后重新检查能力。区分本地停止等待、对端停止执行和结果未知，禁止因断线自动重放有副作用的调用。
+Agent 可以沿用原有工具注册和执行链，通过 HTTPS 向公网服务请求工具。连接丢失后，平台保留对本次结果的判断，恢复连接只处理新的调用。
+
+### 在哪里配置
+
+本步由部署者在 API 进程环境或 apps/api/.env.runtime 配置允许的 HTTP 服务。下面第一层键是服务 UUID，grants 内的键是 Agent UUID。示例使用占位 ID，启动前替换授权对象。未配置时保留旧行为。
+
+```dotenv
+STUDIO_MCP_HTTP_SERVERS='{"11111111-1111-4111-8111-111111111111":{"url":"https://docs.mcp.cloudflare.com/mcp","grants":{"22222222-2222-4222-8222-222222222222":["search_cloudflare_documentation"]}}}'
+```
+
+- 不填 credential_ref 使用匿名访问。私有服务可设置 `"credential_ref":"LOCAL"`，API 每次发请求时从进程环境 `MCP_BEARER_LOCAL` 读取令牌，缺失时拒绝连接。只配置引用，令牌不进入 URL、Agent 草稿、模型消息、前端或审计。不要把方舟凭据当作 MCP 令牌。此处支持预签发的 Bearer，尚未实现 OAuth 登录与刷新。
+- 本地 SDK 联调可在 apps/api 运行 `uv run --locked python -m scripts.mcp_sdk_server --http-port 8316`，服务端与调用端从各自进程环境取得同一临时令牌。API 单独设置 `STUDIO_MCP_LOOPBACK_PORT=8316` 才允许 `http://127.0.0.1:8316/mcp`。该端点提供 lookup_npm_version。直接运行下方联调脚本可自动创建临时凭据、端口和服务。
+- 每个服务持有独立连接池。新 Turn 重新计算 Agent 授权与已加载目录的交集。删除授权会收窄新一轮的可见工具，运行中的 Turn 保留原注册表。新增服务、首次发现失败、超出启动目录的工具或服务目标变更，当前需修正配置并重启 API。11.7 提供持久化与刷新，11.8～11.9 提供 Studio 管理和执行前复核。
+
+### 从一次真实请求看执行顺序
+
+1. FastAPI 启动 [MCPRuntime](../../apps/api/src/agent_studio/mcp/runtime.py)，并发准备各服务。仅对有授权的服务进行发现。同一工具在不同服务上使用独立别名，内置 stdio 身份保留。单个连接失败时其他服务仍可使用。
+2. [HTTPTransport](../../apps/api/src/agent_studio/mcp/http_transport.py) 校验目标，解析 DNS，拒绝非公网地址，连接已检查的 IP，同时保留原 Host 和 TLS 主机名校验。拒绝 URL 凭据、查询串、自动跳转和环境代理。每服务最多 8 个连接，连接和等待连接池各限 5 秒。JSON 与 SSE 都限制为每次响应 1 MiB，拒绝压缩响应。生产部署还需在网络层限制出站目的地。参见 [MCP 安全实践](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices)。
+3. [StreamableHTTPClient](../../apps/api/src/agent_studio/mcp/http_client.py) 在 15 秒内完成 server/discover 和 tools/list，核对协议与工具能力，最多读取 8 页。SDK 2.4.1 从开发依赖移入运行依赖，复用其 HTTP 元数据校验、头字段编码和参数映射。平台负责连接、请求限额、响应校验及恢复。
+4. 本次公网服务列出两个工具，指定 Agent 只获得 search_cloudflare_documentation。Agent Loop 第一次决策选中它，审计、策略、执行预算及动态 Schema 校验通过后，Adapter 恢复原始工具名。平台控制哪些 Agent 能调用，远端 Bearer 控制当前连接能访问什么。两项都要通过。
+5. 每次请求向同一端点 POST 一条 JSON-RPC。请求头包含 MCP-Protocol-Version、Mcp-Method，调用工具还带 Mcp-Name。返回 application/json 时直接取结果。返回 text/event-stream 时跳过进度通知，直到收到匹配 ID 的最终响应。此流属于单次 RPC，Studio 订阅的 Turn SSE 则覆盖整轮执行，两者独立。依据 [2026-07-28 Streamable HTTP 规范](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)，本步只接入这一代工具请求，不建立旧版 MCP-Session-Id 会话。
+6. Adapter 优先提取 structuredContent，Loop 按模型原始 tool_call_id 回填。方舟第二次决策输出回答。历史步骤与审计新增 mcp_transport，保留服务 ID、RPC 编号和模型调用摘要。旧记录缺少传输字段时仍能展示。应用退出先停 Turn，再关 HTTP 连接池和 stdio 进程。
+
+### 为什么断线后不能立刻重试
+
+假设远端已经创建一笔订单，响应发到一半时连接断了。客户端只能确认自己没有收到完整响应，无法推断订单是否存在。
+
+| 观察到的情况 | 平台动作 |
+| --- | --- |
+| 本地权限或参数校验失败 | 不发工具 RPC |
+| 凭据缺失、HTTP 401 或 403 | 返回 TOOL_AUTH_FAILED，恢复凭据后下次调用重新发现 |
+| 发送请求体前连接失败或等待超时 | 返回不可用或超时。MCP 工具不走 Harness 自动重试 |
+| 已开始发工具请求体，随后超时、断线或响应损坏 | 返回 TOOL_OUTCOME_UNKNOWN，记录步骤并结束本轮，防止模型再次调用。先核对远端记录 |
+| 用户主动取消 | 传播 CancelledError，释放本地许可并关闭请求流。对端是否提交需要单独确认 |
+| 恢复后的首批新调用 | 用 asyncio.Lock 合并并发重连。重新校验目标、协议能力与完整工具目录，变化时暂停旧工具。连接代数防止旧请求迟到的异常误伤新连接 |
+
+**面试追问**　为什么 JSON-RPC ID 不能保证只执行一次？它只用于匹配这条请求与响应。要安全重试写操作，还需要业务幂等键、对端去重及状态查询。重连解决通信可用性，无法撤销已经发生的业务变更。
+
+### 验收证据
+
+- **真实方舟与公网**　在 apps/api 通过 `uv run --locked --offline python -u -` 使用临时进程配置，调用正式 run_agent_loop、策略、审计和 [Cloudflare 文档 MCP](https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/)。问题为「Cloudflare Workers 的用途是什么？」。第一次决策 606 Token，RPC #3 耗时 2,652 ms，第二次决策 5,961 Token，回答附 Workers 文档链接。合计输入 6,437、输出 130、总计 6,567 Token。退出后连接池已关闭，客户端与目录映射为空。未修改个人配置，未写入数据库。
+- **真实传输与认证**　在 apps/api 运行 `uv run --locked --offline python -m scripts.check_mcp_http`。同一 Registry 中 stdio 和认证 HTTP 分别查到 vue 3.5.48，来源相同，非法包名在本地被拒。切换错误令牌后 #4 被拒，恢复后 #5、#6 重新发现，#7 成功。公网检索成功。另用独立 SDK 进程验证无令牌 401、异常 Origin 403、发现 JSON、工具 SSE 先返回 notifications/progress 再返回最终结果，客户端解析正确。两个服务同名工具分开授权。进程退出码 0，端口可重新绑定，日志无临时令牌。公网服务为匿名访问，认证在本机独立服务验证。
+- **受控故障**　`uv run --locked --offline python -m pytest -q tests/test_mcp_http.py tests/test_harness.py tests/test_middleware.py` 共 15 项通过。测试在真实回环 TCP 上读取完整请求体后中断响应或延迟返回。配置 3 次重试仍只收到一次原调用，两次后续调用只做一次重新发现。另验主动取消、许可释放、目录变更、拒绝重定向、响应上限、地址校验及关闭后拒绝新调用。
+- **回归**　`uv lock --check --offline`、`uv run --locked --offline python -m scripts.check_mcp_interop` 通过。两个联调脚本依赖公网，--offline 只限制 uv 安装依赖。根目录运行 `pnpm api:generate`、`pnpm api:check`、`pnpm --dir apps/studio run build` 通过，Vite SSR 核对认证失败、结果未知标签。本次未走浏览器整轮，管理页面按 11.8 交付。
 
 ## 11.7 · 服务、工具目录与管理 API
 

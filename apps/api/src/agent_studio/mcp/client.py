@@ -4,7 +4,7 @@ import os
 import sys
 from contextlib import suppress
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, Literal
 
 from agent_studio.mcp.protocol import (
     PROTOCOL_VERSION,
@@ -23,11 +23,21 @@ class MCPError(Exception):
         self.code = code
 
 
+class MCPAuthorizationError(RuntimeError):
+    """缺少服务端凭据或远端拒绝了当前身份。"""
+
+
+class MCPOutcomeUnknownError(RuntimeError):
+    """已发出调用，无法确认对端是否执行完成。"""
+
+
 class MCPClientUnavailableError(RuntimeError):
     """进程未就绪或已关闭，不能继续发送请求。"""
 
 
 class MCPClient:
+    transport: Literal["stdio"] = "stdio"
+
     # 只允许服务端代码选择启动模块，远端工具参数不能指定命令。
     server_module = "agent_studio.mcp.server"
 
@@ -68,7 +78,7 @@ class MCPClient:
                 # 内置工具只需系统环境，不向子进程传递模型、数据库或授权配置。
                 env={
                     key: value for key, value in os.environ.items()
-                    if not key.upper().startswith(("ARK_", "DB_", "POSTGRES_", "STUDIO_"))
+                    if not key.upper().startswith(("ARK_", "DB_", "POSTGRES_", "STUDIO_", "MCP_BEARER_"))
                 },
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,

@@ -138,6 +138,7 @@ function problem(turn: Message) {
     return '本轮执行已中断。'
   }
   if (turn.status !== 'failed') return ''
+  if (turn.error_code === 'TOOL_OUTCOME_UNKNOWN') return '未能确认远端工具的执行结果，本轮已停止。请先核对远端记录，避免重复操作。'
   if (turn.error_code === 'SKILL_COMMAND_INVALID') return '指定技能时，请在技能名称后输入问题。'
   if (turn.error_code === 'SKILL_UNAVAILABLE') return '本轮无法使用指定技能，请检查绑定、启用状态和工具权限。'
   if (turn.error_code === 'SKILL_ACTIVATION_FAILED') return '提前加载技能失败，请查看执行时间线。'

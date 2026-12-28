@@ -555,6 +555,8 @@ export interface components {
             mcp_server_id?: string | null;
             /** Mcp Tool */
             mcp_tool?: string | null;
+            /** Mcp Transport */
+            mcp_transport?: ("stdio" | "http") | null;
             /** Model Call Ref */
             model_call_ref?: string | null;
             /** Name */

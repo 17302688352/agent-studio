@@ -65,6 +65,7 @@ class RunStep(BaseModel):
     name: str
     state: Literal["running", "tools", "answer", "limit", "success", "error"]
     mcp_server_id: UUID | None = None
+    mcp_transport: Literal["stdio", "http"] | None = None
     mcp_tool: str | None = None
     model_call_ref: str | None = None
     mcp_request_id: int | None = None

@@ -51,6 +51,8 @@ function tag(step: RunStep) {
   }
   if (denied(step)) return skillTool(step) ? '已拦截' : '未授权'
   if (step.error_code === 'TOOL_TIMEOUT') return '超时'
+  if (step.error_code === 'TOOL_OUTCOME_UNKNOWN') return '结果未知'
+  if (step.error_code === 'TOOL_AUTH_FAILED') return '认证失败'
   if (step.state === 'error') return '失败'
   if (step.kind === 'model') return step.usage ? number.format(step.usage.total_tokens) + ' tokens' : ''
   return [step.package, step.version].filter(Boolean).join(' ')
@@ -111,7 +113,9 @@ function source(url?: string | null) {
         <div v-if="selected === step.key" class="inspector">
           <p v-if="detail(step)" class="description">{{ detail(step) }}</p>
           <p class="identity">{{ step.iteration === 0 ? '首次决策前' : '第 ' + step.iteration + ' 次决策' }} · {{ step.mcp_tool || step.name }}<template v-if="step.error_code"> · {{ step.error_code }}</template></p>
-          <p v-if="step.mcp_server_id" class="identity">MCP 服务 · {{ step.mcp_server_id }}</p>
+          <p v-if="step.mcp_server_id" class="identity">
+            MCP 服务 · <template v-if="step.mcp_transport">{{ step.mcp_transport === 'http' ? 'Streamable HTTP' : 'stdio' }} · </template>{{ step.mcp_server_id }}
+          </p>
           <p v-if="step.model_call_ref" class="identity">
             模型调用 · {{ step.model_call_ref }}<template v-if="step.mcp_request_id != null">　RPC #{{ step.mcp_request_id }}</template>
           </p>

@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 API_DIR = Path(__file__).resolve().parents[2]
@@ -29,12 +29,23 @@ class ArkSettings(BaseSettings):
     embedding_model_id: str | None = None
 
 
+class MCPHTTPServer(BaseModel):
+    """服务端维护的目标白名单。凭据引用只能指向 MCP 专用环境变量。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+
+    url: str
+    credential_ref: str | None = Field(default=None, pattern=r"^[A-Z][A-Z0-9_]{0,63}$")
+    grants: dict[UUID, frozenset[str]] = Field(default_factory=dict)
+
+
 # D07 只给显式指定的调试 Agent 开放工具，不影响其他会话。
 class RuntimeSettings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="STUDIO_",
         env_file=API_DIR / ".env.runtime",
         env_file_encoding="utf-8",
+        hide_input_in_errors=True,
     )
 
     tool_agent_id: str | None = None
@@ -49,6 +60,9 @@ class RuntimeSettings(BaseSettings):
     mcp_grants: dict[UUID, frozenset[str]] = Field(default_factory=dict)
     # 旧技能的业务名到本服务工具名的映射。映射本身不授予执行权。
     mcp_skill_aliases: dict[ToolName, str] = Field(default_factory=dict)
+    mcp_http_servers: dict[UUID, MCPHTTPServer] = Field(default_factory=dict)
+    # 本机联调单独放行一个确切的回环端口，不能通过工具参数指定。
+    mcp_loopback_port: int | None = Field(default=None, ge=1024, le=65535)
 
 
 class DatabaseSettings(BaseSettings):

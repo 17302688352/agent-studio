@@ -1,6 +1,6 @@
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
 import httpx2
@@ -82,6 +82,7 @@ class ToolSpec[TArgs: BaseModel]:
 class MCPOrigin:
     server_id: UUID
     remote_name: str
+    transport: Literal["stdio", "http"] = "stdio"
 
 
 class ToolRegistry:

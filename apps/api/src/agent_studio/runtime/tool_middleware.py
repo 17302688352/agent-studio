@@ -86,6 +86,7 @@ def build_tool_audit(
                 record.update(
                     tool=context.origin.remote_name,
                     mcp_server_id=str(context.origin.server_id),
+                    mcp_transport=context.origin.transport,
                     model_call_ref=context.call_ref,
                     mcp_request_id=current_tool_rpc.get(),
                 )

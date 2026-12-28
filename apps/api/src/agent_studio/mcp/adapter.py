@@ -1,7 +1,7 @@
 import json
 from collections.abc import Mapping
 from copy import deepcopy
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import (
@@ -12,12 +12,17 @@ from referencing import Registry
 from referencing.exceptions import Unresolvable
 
 from agent_studio.mcp.catalog import MCPTool
-from agent_studio.mcp.client import MCPClientUnavailableError, MCPError
+from agent_studio.mcp.client import (
+    MCPAuthorizationError, MCPClientUnavailableError, MCPError, MCPOutcomeUnknownError,
+)
 from agent_studio.tools.registry import MCPOrigin, ToolExecutionError
 
 
 # 传输由连接持有者管理，适配器只需要调用工具。
 class ToolCaller(Protocol):
+    @property
+    def transport(self) -> Literal["stdio", "http"]: ...
+
     async def call_tool(
         self, name: str, arguments: dict[str, Any],
     ) -> dict[str, Any]: ...
@@ -69,7 +74,7 @@ class MCPToolAdapter:
 
     @property
     def origin(self) -> MCPOrigin:
-        return MCPOrigin(self._tool.server_id, self._tool.remote_name)
+        return MCPOrigin(self._tool.server_id, self._tool.remote_name, self._client.transport)
 
     @property
     def name(self) -> str:
@@ -121,6 +126,10 @@ class MCPToolAdapter:
         args = self._validate_arguments(arguments)
         try:
             result = await self._client.call_tool(self._tool.remote_name, args)
+        except MCPAuthorizationError as exc:
+            raise ToolExecutionError("TOOL_AUTH_FAILED", "MCP 服务授权失败，请检查连接凭据") from exc
+        except MCPOutcomeUnknownError as exc:
+            raise ToolExecutionError("TOOL_OUTCOME_UNKNOWN", str(exc)) from exc
         except MCPError as exc:
             raise ToolExecutionError(
                 "TOOL_PROTOCOL_ERROR", "工具协议请求失败"

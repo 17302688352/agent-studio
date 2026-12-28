@@ -126,6 +126,7 @@ async def execute_single_tool(
         key=f"tool-{iteration}-{index}", kind="tool", iteration=iteration,
         name=call.name if origin else public_tool_name(call.name), state="running",
         mcp_server_id=origin.server_id if origin else None,
+        mcp_transport=origin.transport if origin else None,
         mcp_tool=origin.remote_name if origin else None,
         model_call_ref=context.call_ref if iteration > 0 and (origin or call.name in registry.names) else None,
     )
@@ -286,6 +287,10 @@ async def append_tool_results(
     # 任务引用按创建顺序保存，即使逆序完成也能匹配原始调用 ID。
     for call, task in zip(decision.calls, tasks, strict=True):
         result = task.result()
+        # 对端可能已经产生副作用。停止这一轮，避免模型收到错误后自行再次调用。
+        error = result.get("error")
+        if isinstance(error, dict) and error.get("code") == "TOOL_OUTCOME_UNKNOWN":
+            raise ToolExecutionError("TOOL_OUTCOME_UNKNOWN", "请核实远端执行状态后再操作")
         messages.append(
             {
                 "role": "tool",
@@ -439,6 +444,9 @@ async def execute_tool_attempt(
         if not timeout.expired():
             raise
 
+        origin = registry.origin(name)
+        if origin and origin.transport == "http" and current_tool_rpc.get() is not None:
+            return tool_error("TOOL_OUTCOME_UNKNOWN", "MCP 请求超时，执行结果未知，请先核实对端状态")
         return tool_error("TOOL_TIMEOUT", "工具执行超时")
 
 
