@@ -68,7 +68,9 @@ class StreamableHTTPClient:
                 name, schema = item.get("name"), item.get("inputSchema")
                 if not isinstance(name, str) or not name.strip() or name in tools:
                     raise ValueError("Invalid or duplicate MCP tool name")
-                if not isinstance(schema, dict) or find_invalid_x_mcp_header(schema) is not None:
+                if not isinstance(schema, dict):
+                    raise ValueError("Invalid MCP tool schema")
+                if find_invalid_x_mcp_header(schema) is not None:
                     continue
                 tools[name] = item
             cursor = result.get("nextCursor")

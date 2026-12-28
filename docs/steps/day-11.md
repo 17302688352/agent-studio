@@ -322,12 +322,72 @@ STUDIO_MCP_HTTP_SERVERS='{"11111111-1111-4111-8111-111111111111":{"url":"https:/
 - **受控故障**　`uv run --locked --offline python -m pytest -q tests/test_mcp_http.py tests/test_harness.py tests/test_middleware.py` 共 15 项通过。测试在真实回环 TCP 上读取完整请求体后中断响应或延迟返回。配置 3 次重试仍只收到一次原调用，两次后续调用只做一次重新发现。另验主动取消、许可释放、目录变更、拒绝重定向、响应上限、地址校验及关闭后拒绝新调用。
 - **回归**　`uv lock --check --offline`、`uv run --locked --offline python -m scripts.check_mcp_interop` 通过。两个联调脚本依赖公网，--offline 只限制 uv 安装依赖。根目录运行 `pnpm api:generate`、`pnpm api:check`、`pnpm --dir apps/studio run build` 通过，Vite SSR 核对认证失败、结果未知标签。本次未走浏览器整轮，管理页面按 11.8 交付。
 
-## 11.7 · 服务、工具目录与管理 API
+## 11.7 · 服务、工具目录与管理 API 已验收
 
-- **数据归属**　服务记录持有稳定 ID、展示名、传输方式、受控启动配置或远端地址、凭据引用、启停及修订号。工具目录保存原名、描述、Schema、摘要及最近发现时间。连接对象只在进程内维护，重启从持久配置重新连接。
-- **管理操作**　提供创建、查询、编辑、启停、删除、引用查询、连通测试、发现与刷新、单工具试调。保留旧数据，配套迁移和应用角色权限。生成 OpenAPI 与 TypeScript，Studio 经 SDK 调用。试调同样做授权、参数校验、预算和审计。
-- **变化处理**　远端发现放在数据库事务外，成功后检查修订并原子更新目录。刷新失败保留上次成功快照并显示失效原因。新增项默认未授权，移除或参数不兼容时阻止旧绑定执行并提示复核。服务目标替换后重新确认授权。被引用的服务先处理引用再删除。
-- **验收**　重启 API 后可重读配置和目录，两个并发编辑不会互相覆盖。实测刷新失败、同名冲突、Schema 变化和引用阻止删除。
+平台把服务配置和上次成功发现的目录保存在 PostgreSQL。即使对端离线，管理端也能查看工具和上次失败原因。管理操作按需创建短期连接，操作结束立即关闭。11.6 的环境授权仍单独用于 Agent 运行，新增服务不会自动加入模型的工具列表。11.8 做 Studio 管理，11.9 再开放草稿绑定写入、执行前复核与撤权。
+
+### 数据由谁维护
+
+| [数据表](../../apps/api/src/agent_studio/mcp/models.py) | 记录内容 | 设计原因 |
+| --- | --- | --- |
+| mcp_servers | 稳定 UUID、名称、传输方式、目标、凭据引用、启用状态、revision、最近成功发现时间、最近失败码 | 一条服务记录是配置和目录共同的并发控制点。名称忽略大小写唯一 |
+| mcp_tools | 服务 ID 和原始工具名组成主键，保存描述、input_schema、fingerprint、definition_id | 不同服务可以有同名工具。发现时间取所属服务的 discovered_at，同一批工具共用时间 |
+| agent_mcp_tools | 服务 ID、Agent ID、工具原名和当时确认的 definition_id | 外键限制删除被引用服务。远端工具消失时保留绑定供复核。当前应用角色只有读取权 |
+
+修订号防止并发覆盖，摘要判断定义是否改变，定义 ID 记录管理员确认的具体版本。三者不能混用。例子是把同一服务刷新十次，revision 会变化十次，未变化工具的 definition_id 保持不变。工具移除后原样重建，摘要可能一样，定义 ID 一定重新生成。
+
+### 可直接使用的接口
+
+打开 [Swagger](http://127.0.0.1:8200/docs) 的 MCP 分组。以下相对路径从 `/api/mcp/servers` 开始。写操作使用刚读到的 revision。发生 409 时重新读取服务、比较变化并交给操作者确认，避免自动覆盖别人的更新。
+
+| 请求 | 用途 |
+| --- | --- |
+| POST 根路径 | 创建服务，返回 201 和 revision 1，仅保存配置 |
+| GET 根路径 | page 和 page_size 分页，返回工具数，省略 Schema |
+| GET /{sid} | 返回配置及上次成功目录，无需访问对端 |
+| PUT /{sid} | 全量编辑配置。修改传输方式、目标或凭据引用会清空旧目录，保留待复核的引用 |
+| PATCH /{sid}/enabled | 设置 enabled。停用后拒绝测试、发现、刷新和试调 |
+| GET /{sid}/references | 读取 Agent ID、工具名、确认版本及 current、changed、removed、disabled、stale 状态 |
+| DELETE /{sid}?revision=… | 无引用才允许删除，连同目录一起删除，返回 204 |
+| POST /{sid}/test | 验证连接、协议、目录可解析性，返回耗时与工具数 |
+| POST /{sid}/discover | 只读预览候选目录和差异 |
+| POST /{sid}/refresh | 重新发现并原子提交，返回新目录与差异 |
+| POST /{sid}/trial | 指定 revision、tool_name、definition_id、arguments 和 confirm，真实调用一次 |
+
+创建示例。stdio 固定为服务端内置入口，不接受命令行。HTTP 目标校验沿用 11.6 的公网 HTTPS 和指定回环端口限制。
+
+```json
+{"name":"依赖查询","transport":"stdio","target":"dependencies"}
+```
+
+```json
+{"name":"Cloudflare 文档","transport":"http","target":"https://docs.mcp.cloudflare.com/mcp"}
+```
+
+创建后以 `{"revision":1}` 分别测试、预览和刷新。试调时使用刷新结果中的新 revision 与工具 definition_id，参数例如 `{"package":"vue"}`。管理面只允许本机，校验 Host、来源与请求字段。私有服务由部署者在 STUDIO_MCP_CREDENTIAL_TARGETS 中配置凭据引用到精确目标 URL 的映射。对应令牌仅由 API 进程从 MCP_BEARER_ 加引用名的环境变量读取。保存和使用时都校验目标，不把业务密钥写入数据库。此阶段不向公网暴露管理入口。
+
+### 一次刷新如何跨越两次事务
+
+1. **事务 A 读快照**。[service.py](../../apps/api/src/agent_studio/mcp/service.py) 使用 FOR SHARE 读取服务，确认启用状态和 revision，并读取同一版本的工具。转成纯数据对象后退出事务，归还连接。同一个 AsyncSession 还活着，底层连接已经可以被别的请求使用。
+2. **事务外访问远端**。[operations.py](../../apps/api/src/agent_studio/mcp/operations.py) 建立连接，检查版本、能力和目录，验证 JSON Schema，计算摘要。摘要覆盖名称、描述、输入输出 Schema、annotations 和 execution，按键排序消除 JSON 对象属性次序的干扰。探测与预览在这里返回，刷新会重新取数，避免信任浏览器传回的 Schema。
+3. **事务 B 先锁后比较**。对同一服务执行 SELECT FOR UPDATE，等待锁后用 populate_existing 读取数据库当前值。对比事务 A 的原始 revision。若已变化就返回 409。该检查也应用于失败记录，晚到的错误不能破坏已恢复的服务。
+4. **原子发布**。按服务内工具原名比较，added 新建定义，changed 更换定义 ID，removed 删除工具记录，unchanged 保留原版本。只有成功批次才更新时间并清除 last_error。事务内同时推进 revision。失败时只更新失败码与 revision，保留旧目录和成功时间。数据库写入异常则回滚整个写事务。
+
+假设两次请求都读到 r5。慢请求先出发，快请求先拿到写锁并提交 r6。慢请求随后取得锁，发现库里已是 r6，返回 409。规则是首个基于有效版本完成提交的请求获胜。行锁保护比较与写入之间的临界区，revision 识别网络等待期间发生的变化。删除同样先锁服务再查引用，由外键 RESTRICT 兜底。
+
+### 试调路径
+
+本机管理权限 → 明确确认执行 → 读取启用状态与已确认工具版本 → 事务外重新发现 → 核对远端定义摘要 → 短事务复核 revision → 注册这一个工具 → 审计和策略 → Harness 的 15 秒单次预算、零重试 → Schema 校验与实际 RPC → 返回 request_id、rpc_id、耗时和结构化结果。试调审计使用 mcp.trial.finished，跳过参数与结果正文，不伪造 Agent 或 Turn。停用可拦截尚未通过最终检查的调用，无法撤销已经发到远端的操作。
+
+### 真实验收与故障复盘
+
+- **数据库**　在 apps/api 执行 `uv run --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio_migrations upgrade head`，同前缀执行 check、downgrade -1、upgrade head。再对 agent_studio 执行 upgrade head 和 check。两库均为 [436817e885ec](../../apps/api/migrations/versions/436817e885ec_create_mcp_servers_tools_and_references.py)。studio_app 对配置与目录有受限列写权限，无 TRUNCATE、改服务 ID 或写绑定权限。两库共六次越权写入返回 SQLSTATE 42501。首次创建遇到 ORM 自动插入空同步状态，改用显式 INSERT 列清单后通过。
+- **真实管理接口**　在 apps/api 用 `uv run --locked --offline --env-file ../../infra/.env python -u -` 启动临时 Uvicorn，使用回环 HTTP、隔离库 studio_app 与独立会话。完成全部 11 个操作，验证非法命令、凭据与地址错配、非法来源、同名服务、停用、旧版本、缺少确认与非法参数。stdio 和带 Bearer 的 SDK 服务均查到 Vue 3.5.48，Cloudflare 公网检索实际返回文档，耗时 2,911 ms。审计与请求号一致。错误令牌刷新返回 502 和新 revision，保留旧目录及时间，恢复后刷新成功。未调用方舟。
+- **真实竞争与受控故障**　用可延迟回包的本机 HTTP 对端模拟目录变化，数据库、路由、事务与锁均为真实实现。等待远端期间 checkedout 为 0，独立事务立即取得同一行 FOR UPDATE NOWAIT。并发编辑、并发刷新分别得到 200 和 409。编辑期间晚到的刷新失败、停用后晚到的成功均返回 409。注入重复主键触发 23505 后目录内容、版本、时间一同回滚。
+- **引用与清理**　隔离库临时绑定 3 条，验证保留、变化、移除、同名重建、目标替换和删除拦截。移除引用后删除成功。两个独立工作进程先后启动，后者恢复 r2 和两个工具并重新调用 npm。为隔离库启动清理任务临时授予 turns 的 id 和 status 读取权，退出后已收回。两库新增三表均无验收残留，原有记录数量未变。
+- **工程**　根目录 `pnpm api:generate`、`pnpm api:check`、`pnpm --dir apps/studio run typecheck` 通过。原有路径和模型契约无变动。apps/api 的 `uv run --locked --offline python -m pytest -q tests/test_middleware.py` 6 项通过。Windows 下验证 Uvicorn 的默认热重载 SelectorEventLoop 启动子进程报 NotImplementedError。根命令 `pnpm dev:api` 已指定 asyncio:new_event_loop，在当前 Python 3.12 下使用 ProactorEventLoop。原 8200 监听器曾无工作进程，隔离端口完成验收，联调前确认 /health 可用。
+
+**面试追问**　为什么不用一个大事务保证一致性？PostgreSQL 事务无法回滚远端请求。把网络等待塞进行锁会占住连接并阻塞同服务的编辑。短事务配合修订号能拒绝过期快照，代价是冲突时需要重新发现。
 
 ## 11.8 · Studio 管理中心
 

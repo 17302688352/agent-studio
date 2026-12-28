@@ -9,6 +9,7 @@ from alembic import context
 
 from agent_studio.database import Base, build_database_url
 from agent_studio.agents.models import Agent
+from agent_studio.mcp.models import AgentMCPTool, MCPServerRecord, MCPToolRecord
 from agent_studio.runtime.models import ConversationSession, Turn
 from agent_studio.skills.models import SkillVersion
 

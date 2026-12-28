@@ -61,6 +61,8 @@ class RuntimeSettings(BaseSettings):
     # 旧技能的业务名到本服务工具名的映射。映射本身不授予执行权。
     mcp_skill_aliases: dict[ToolName, str] = Field(default_factory=dict)
     mcp_http_servers: dict[UUID, MCPHTTPServer] = Field(default_factory=dict)
+    # 管理 API 的凭据只能发往部署者预先绑定的精确 URL。
+    mcp_credential_targets: dict[str, str] = Field(default_factory=dict)
     # 本机联调单独放行一个确切的回环端口，不能通过工具参数指定。
     mcp_loopback_port: int | None = Field(default=None, ge=1024, le=65535)
 

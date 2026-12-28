@@ -45,6 +45,15 @@ def build_tool_audit(
     agent_id: UUID,
     turn_id: UUID,
 ) -> ToolMiddleware:
+    return _audit({"event": "tool.finished", "agent_id": str(agent_id), "turn_id": str(turn_id)})
+
+
+# 管理员试调独立关联 request_id，不伪造 Agent 或 Turn 记录。
+def build_trial_audit(request_id: UUID) -> ToolMiddleware:
+    return _audit({"event": "mcp.trial.finished", "request_id": str(request_id)})
+
+
+def _audit(scope: dict[str, str]) -> ToolMiddleware:
 
     # 闭包只共享本轮标识，计时和结果保留在每次调用的局部作用域。
     async def audit(
@@ -74,9 +83,7 @@ def build_tool_audit(
             duration_ms = round((perf_counter() - started) * 1000)
             # 按白名单构造日志，省略调用 ID、原始参数、返回值及异常文本。
             record = {
-                "event": "tool.finished",
-                "agent_id": str(agent_id),
-                "turn_id": str(turn_id),
+                **scope,
                 "tool": public_tool_name(context.tool_name),
                 "iteration": context.iteration,
                 "outcome": outcome,
@@ -87,9 +94,10 @@ def build_tool_audit(
                     tool=context.origin.remote_name,
                     mcp_server_id=str(context.origin.server_id),
                     mcp_transport=context.origin.transport,
-                    model_call_ref=context.call_ref,
                     mcp_request_id=current_tool_rpc.get(),
                 )
+                if context.iteration > 0:
+                    record["model_call_ref"] = context.call_ref
             logger.info("%s", json.dumps(record, ensure_ascii=False))
 
     return audit

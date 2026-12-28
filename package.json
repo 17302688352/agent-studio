@@ -4,7 +4,7 @@
   "packageManager": "pnpm@11.8.0",
   "scripts": {
     "dev:studio": "pnpm --filter @agent-studio/studio --fail-if-no-match run dev",
-    "dev:api": "uv run --directory apps/api --locked uvicorn agent_studio.main:app --host 127.0.0.1 --port 8200 --reload",
+    "dev:api": "uv run --directory apps/api --locked uvicorn agent_studio.main:app --host 127.0.0.1 --port 8200 --reload --loop asyncio:new_event_loop --reload-dir src",
     "api:export": "uv run --directory apps/api --locked python -m scripts.export_openapi",
     "api:types": "openapi-typescript apps/api/openapi.json -o packages/sdk/src/openapi.d.ts --alphabetize",
     "api:generate": "pnpm run api:export && pnpm run api:types",
