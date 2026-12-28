@@ -364,7 +364,15 @@ STUDIO_MCP_HTTP_SERVERS='{"11111111-1111-4111-8111-111111111111":{"url":"https:/
 {"name":"Cloudflare 文档","transport":"http","target":"https://docs.mcp.cloudflare.com/mcp"}
 ```
 
-创建后以 `{"revision":1}` 分别测试、预览和刷新。试调时使用刷新结果中的新 revision 与工具 definition_id，参数例如 `{"package":"vue"}`。管理面只允许本机，校验 Host、来源与请求字段。私有服务由部署者在 STUDIO_MCP_CREDENTIAL_TARGETS 中配置凭据引用到精确目标 URL 的映射。对应令牌仅由 API 进程从 MCP_BEARER_ 加引用名的环境变量读取。保存和使用时都校验目标，不把业务密钥写入数据库。此阶段不向公网暴露管理入口。
+创建后以 `{"revision":1}` 分别测试、预览和刷新。试调时使用刷新结果中的新 revision 与工具 definition_id，参数例如 `{"package":"vue"}`。管理面只允许本机，校验 Host、来源与请求字段。私有服务由部署者在 STUDIO_MCP_CREDENTIAL_TARGETS 中配置凭据引用到精确目标 URL 的映射。API 优先从进程环境读取 MCP_BEARER_ 加引用名，未设置时再查本地 `apps/api/.env.mcp`。保存和使用时都校验目标，不把业务密钥写入数据库。此阶段不向公网暴露管理入口。
+
+#### GitLab.com 只读联调
+
+在 `apps/api/.env.runtime` 的 `STUDIO_MCP_CREDENTIAL_TARGETS` JSON 对象中增加 `"GITLAB":"https://gitlab.com/api/v4/mcp"`，在被 Git 忽略的 `apps/api/.env.mcp` 中设置 `MCP_BEARER_GITLAB`。Studio 只填写凭据引用 `GITLAB`。目录可见、令牌可读仓库、Agent 获得工具授权分别检查。
+
+HTTP 客户端收到 `server/discover` 的 `-32601` 时，改走 `initialize → notifications/initialized → tools/list`。目前兼容无会话 ID 的 2025-11-25 服务。原有 2026-07-28 发现路径保留，协议切换不重放工具调用。
+
+实测 `POST /api/mcp/servers/{sid}/test` 和 `/refresh` 成功，GitLab 返回 59 个工具。通过 `/trial` 调用 `list_branches` 读取到两个分支。首次试调 `list_commits` 和直接调用 `get_commit` 均提示还需 `Code → Read`，已有的 `Commit → Read` 不足。更新本地令牌后两项均通过，详见 11.10。离线运行 `uv run --locked --offline python -m pytest -q tests/test_mcp_http.py`，7 项通过。
 
 ### 一次刷新如何跨越两次事务
 
@@ -453,3 +461,13 @@ STUDIO_MCP_HTTP_SERVERS='{"11111111-1111-4111-8111-111111111111":{"url":"https:/
 2. 经授权后从 Studio 发起真实模型对话，明确禁用同名本地替代路径。用时间线、请求记录和可核验的业务结果证明命中第三方。再撤权并验证后端拦截、对端未收到调用。
 3. 对照 11.3～11.9 已有证据，补验重连、Schema 变化、超时、取消、连接释放及旧 Agent 兼容。故障注入单列，不替代第三方实测。集中补必要回归测试，记录设计取舍、失败案例与面试追问。
 4. 将通过项和未通过项写入[进度](../progress.md)。缺少外部授权或兼容端点时标明具体阻塞，保留待验收状态。D11 确认后补 [10.6 技能管理](day-10.md)，随后进入 [D12](day-12.md)。
+
+### GitLab 第三方实测记录
+
+GitLab.com 通过 Streamable HTTP 协商到 2025-11-25。以下结果是验收时的快照，分支和工具数量会变化。
+
+- 提交查询。通过 Studio 的试调 API 调用 `list_commits`，输入 `{"project_id":"<group>/<project>","ref_name":"master","first":5}`。默认分支是 main，指定 master 得到 5 条提交，首条为 aa7720fa。
+- 代码变更。将返回的完整 SHA 传给 `get_commit`，传入同一 project_id 和 `"include":["diff"]`。先用 `"diff_detail":"stats"` 读统计，再用 `"diff_detail":"full_patch"` 读补丁。15 个文件共增加 915 行、删除 13 行。逐文件与本地 `git show` 对照，统计和补丁内容一致，核对时忽略末尾换行。
+- 合并请求。当前无打开的 MR。读取已合并的 !6，调用 `get_merge_request` 时用 `"include":["diffs"]` 和 `"detail":"full_patch"`。设 `diffs_first=5`，第二页把 endCursor 传给 diffs_after。两页 diffHeadSha 一致，共 9 个不同文件，增加 359 行、删除 8 行，未发现截断。
+- 真实对话。经 5176 代理调用 Studio API，临时 Agent 草稿保存后重读，仅授权 list_branches，本地工具 0 个。一次 Turn 的 SSE 历史依次为模型选工具、GitLab RPC 5 成功、模型回答 master 的短号 aa7720fa。两次推理共输入 1768、输出 135，合计 1903 Token。提交补丁和 MR 补丁仅用于试调，未发给模型。
+- 撤权。移除草稿绑定后，旧快照加载到的远端工具为 0。直接调用撤权前保留的工具对象得到 TOOL_FORBIDDEN，在该次调用中未观察到外部 DNS 解析或连接尝试。临时 Agent、会话、Turn、13 条事件均已清理，保留 GitLab 服务及目录。此轮覆盖 API、SSE 和真实模型，未另做浏览器点击回归，也未让模型审查代码。

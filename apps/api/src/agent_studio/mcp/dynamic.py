@@ -58,7 +58,7 @@ class BoundTool:
         await self.check_grant()
         snapshot = ServerDetail(**self.server.model_dump(), tools=[self.tool])
         try:
-            async with open_catalog(snapshot) as (definitions, adapters):
+            async with open_catalog(snapshot) as (definitions, adapters, _):
                 live = next((d for d in definitions if d.name == self.tool.name), None)
                 if live is None or live.fingerprint != self.tool.fingerprint:
                     raise ToolExecutionError("MCP_REVIEW_REQUIRED", "远端工具已变化，请刷新目录并重新确认授权")

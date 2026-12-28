@@ -68,7 +68,7 @@ def _definition(raw: dict[str, Any]) -> ToolDefinition:
 # 管理连接用完即关闭，独立于 Agent 运行时的共享池，不影响在途调用。
 @asynccontextmanager
 async def open_catalog(snapshot: ServerDetail) -> AsyncIterator[
-    tuple[list[ToolDefinition], dict[str, MCPToolAdapter]]
+    tuple[list[ToolDefinition], dict[str, MCPToolAdapter], str]
 ]:
     settings = RuntimeSettings()
     check_credential(snapshot, settings)
@@ -106,15 +106,16 @@ async def open_catalog(snapshot: ServerDetail) -> AsyncIterator[
             raise ManagementError(502, "MCP_UNAVAILABLE", "无法连接 MCP 服务") from None
         except (MCPError, ValueError, RecursionError):
             raise ManagementError(502, "MCP_INVALID_CATALOG", "协议、工具声明或参数定义无效") from None
-        yield sorted(definitions, key=lambda d: d.name), adapters
+        version = client.protocol_version if isinstance(client, StreamableHTTPClient) else PROTOCOL_VERSION
+        yield sorted(definitions, key=lambda d: d.name), adapters, version
     finally:
         await client.close()
 
 
 # 先完整取回候选目录并释放连接，之后才允许进入数据库写事务。
-async def _fetch(snapshot: ServerDetail) -> list[ToolDefinition]:
-    async with open_catalog(snapshot) as (tools, _):
-        return tools
+async def _fetch(snapshot: ServerDetail) -> tuple[list[ToolDefinition], str]:
+    async with open_catalog(snapshot) as (tools, _, version):
+        return tools, version
 
 
 # 探测和预览不写库。带回原 revision，避免把旧预览误认成已保存目录。
@@ -123,9 +124,9 @@ async def inspect_server(
 ) -> ConnectionCheck:
     snapshot = await read_server(db, sid, revision)
     started = perf_counter()
-    tools = await _fetch(snapshot)
+    tools, version = await _fetch(snapshot)
     check = ConnectionCheck(
-        revision=revision, protocol_version=PROTOCOL_VERSION,
+        revision=revision, protocol_version=version,
         duration_ms=round((perf_counter() - started) * 1000), tool_count=len(tools),
     )
     if preview:
@@ -137,7 +138,7 @@ async def inspect_server(
 async def refresh(db: AsyncSession, sid: UUID, revision: int) -> RefreshResult:
     snapshot = await read_server(db, sid, revision)
     try:
-        discovered = await _fetch(snapshot)
+        discovered, _ = await _fetch(snapshot)
     except ManagementError as exc:
         exc.problem.revision = await mark_failed(db, snapshot, exc.problem.code)
         raise
@@ -152,7 +153,7 @@ async def trial(db: AsyncSession, sid: UUID, data: ToolTrial) -> TrialResult:
     known = next((t for t in snapshot.tools if t.name == data.tool_name), None)
     if snapshot.last_error or not known or known.definition_id != data.definition_id:
         raise ManagementError(409, "MCP_REVIEW_REQUIRED", "请刷新目录并确认工具版本")
-    async with open_catalog(snapshot) as (tools, adapters):
+    async with open_catalog(snapshot) as (tools, adapters, _):
         live = next((t for t in tools if t.name == data.tool_name), None)
         if not live or live.fingerprint != known.fingerprint:
             raise ManagementError(409, "MCP_REVIEW_REQUIRED", "远端工具已变化，请刷新并重新确认")

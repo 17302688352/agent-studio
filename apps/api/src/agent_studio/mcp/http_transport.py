@@ -1,4 +1,4 @@
-"""只向服务端配置的确切端点发 POST，按 MCP 2026-07-28 接收 JSON 或请求级 SSE。"""
+"""只向服务端配置的确切端点发 POST，按协商的 HTTP 协议接收 JSON 或请求级 SSE。"""
 
 import asyncio
 import json
@@ -10,8 +10,9 @@ from ipaddress import ip_address
 from typing import Any
 
 import httpx2
+from dotenv import dotenv_values
 
-from agent_studio.config import MCPHTTPServer
+from agent_studio.config import API_DIR, MCPHTTPServer, RuntimeSettings
 from agent_studio.mcp.client import (
     MCPAuthorizationError,
     MCPClientUnavailableError,
@@ -22,6 +23,21 @@ from agent_studio.mcp.client import (
 from agent_studio.mcp.protocol import PROTOCOL_VERSION, build_request
 
 MAX_BYTES = 1024 * 1024
+INITIALIZE_VERSION = "2025-11-25"
+
+
+# 本地密钥文件不加载进进程环境。仅允许精确绑定的端点按引用取值。
+def _credential(ref: str, url: str) -> str:
+    target = RuntimeSettings().mcp_credential_targets.get(ref)
+    if target is not None and target != url:
+        raise MCPAuthorizationError("MCP credential target mismatch")
+    key = f"MCP_BEARER_{ref}"
+    token = os.environ.get(key)
+    if token is None and target == url:
+        token = dotenv_values(API_DIR / ".env.mcp", encoding="utf-8-sig", interpolate=False).get(key)
+    if not token or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token):
+        raise MCPAuthorizationError("Missing or invalid MCP credential")
+    return token
 
 
 # 只解析一次并直接连接已检查的 IP，Host 和 TLS 证书校验仍使用原域名。
@@ -96,6 +112,7 @@ class HTTPTransport:
     def __init__(self, config: MCPHTTPServer, loopback_port: int | None):
         self.config = config
         self.loopback_port = loopback_port
+        self.protocol_version = PROTOCOL_VERSION
         self._next_id = 1
         self._pool = httpx2.AsyncClient(
             trust_env=False, follow_redirects=False,
@@ -105,6 +122,7 @@ class HTTPTransport:
 
     async def connect(self) -> None:
         self._url, self._host = await resolve_endpoint(self.config.url, self.loopback_port)
+        self.protocol_version = PROTOCOL_VERSION
 
     async def close(self) -> None:
         await self._pool.aclose()
@@ -118,14 +136,9 @@ class HTTPTransport:
             "Host": httpx2.URL(self.config.url).netloc.decode("ascii"),
             "Accept": "application/json, text/event-stream",
             "Accept-Encoding": "identity",
-            "MCP-Protocol-Version": PROTOCOL_VERSION,
-            "Mcp-Method": method,
-            **(headers or {}),
         }
         if self.config.credential_ref:
-            token = os.environ.get(f"MCP_BEARER_{self.config.credential_ref}")
-            if not token or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token):
-                raise MCPAuthorizationError("Missing or invalid MCP credential")
+            token = _credential(self.config.credential_ref, self.config.url)
             outgoing["Authorization"] = f"Bearer {token}"
 
         rpc_id = self._next_id
@@ -139,9 +152,20 @@ class HTTPTransport:
                 sent = True
                 current_tool_rpc.set(rpc_id)
 
-        payload = build_request(rpc_id, method, params)
-        if method == "tools/call":
-            payload["params"]["_meta"]["progressToken"] = rpc_id
+        # initialize 在请求体中协商版本。完成握手后才带版本头，通知不带请求 ID。
+        notification = method == "notifications/initialized"
+        if method != "initialize":
+            outgoing["MCP-Protocol-Version"] = self.protocol_version
+        if self.protocol_version == PROTOCOL_VERSION:
+            outgoing["Mcp-Method"] = method
+            outgoing.update(headers or {})
+            payload = build_request(rpc_id, method, params)
+            if method == "tools/call":
+                payload["params"]["_meta"]["progressToken"] = rpc_id
+        else:
+            payload = {"jsonrpc": "2.0", "method": method, "params": params}
+            if not notification:
+                payload["id"] = rpc_id
         request = self._pool.build_request(
             "POST", self._url, headers=outgoing, json=payload,
             extensions={"sni_hostname": self._host, "trace": trace},
@@ -156,6 +180,12 @@ class HTTPTransport:
                     raise MCPClientUnavailableError("MCP redirects are disabled")
                 if response.status_code >= 500:
                     raise ConnectionError("MCP upstream unavailable")
+                if notification:
+                    if response.status_code != 202:
+                        raise ValueError("MCP notification not accepted")
+                    return {}
+                if method == "initialize" and "mcp-session-id" in response.headers:
+                    raise MCPClientUnavailableError("Stateful MCP HTTP sessions are unsupported")
                 reply = await _read_reply(response)
                 if token and token in json.dumps(reply, ensure_ascii=False):
                     raise ValueError("MCP credential echoed by peer")

@@ -19,7 +19,7 @@ from agent_studio.mcp.client import (
     MCPOutcomeUnknownError,
     current_tool_rpc,
 )
-from agent_studio.mcp.http_transport import HTTPTransport
+from agent_studio.mcp.http_transport import HTTPTransport, INITIALIZE_VERSION
 from agent_studio.mcp.protocol import PROTOCOL_VERSION
 
 
@@ -38,20 +38,40 @@ class StreamableHTTPClient:
     def connected(self) -> bool:
         return self._ready and not self._closed
 
+    @property
+    def protocol_version(self) -> str:
+        return self._transport.protocol_version
+
     # 地址、凭据引用或本机许可变化时，旧连接不能承接新配置的请求。
     def matches(self, config: MCPHTTPServer, port: int | None) -> bool:
         current = self._transport.config
         return (current.url == config.url and current.credential_ref == config.credential_ref
                 and self._transport.loopback_port == port)
 
+    # 仅在对端明确不支持 server/discover 时改用初始化握手，鉴权失败和断线不降级。
     async def discover(self) -> dict[str, Any]:
-        result = await self._transport.post("server/discover", {})
-        versions = result.get("supportedVersions")
+        try:
+            result = await self._transport.post("server/discover", {})
+        except MCPError as exc:
+            if exc.code != -32601:
+                raise
+            self._transport.protocol_version = INITIALIZE_VERSION
+            result = await self._transport.post("initialize", {
+                "protocolVersion": INITIALIZE_VERSION,
+                "clientInfo": {"name": "agent-studio", "version": "0.1.0"},
+                "capabilities": {},
+            })
+            if result.get("protocolVersion") != INITIALIZE_VERSION:
+                raise ValueError("Incompatible MCP protocol version")
+        else:
+            versions = result.get("supportedVersions")
+            if not isinstance(versions, list) or PROTOCOL_VERSION not in versions:
+                raise ValueError("Incompatible MCP protocol version")
         capabilities = result.get("capabilities")
-        if not isinstance(versions, list) or PROTOCOL_VERSION not in versions:
-            raise ValueError("Incompatible MCP protocol version")
         if not isinstance(capabilities, dict) or not isinstance(capabilities.get("tools"), dict):
             raise ValueError("Missing MCP tools capability")
+        if self.protocol_version == INITIALIZE_VERSION:
+            await self._transport.post("notifications/initialized", {})
         return result
 
     # 按页列举。只有完整目录才能成为后续工具调用的校验依据。

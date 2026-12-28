@@ -11,7 +11,7 @@ from agent_studio.config import MCPHTTPServer
 from agent_studio.mcp.adapter import MCPToolAdapter
 from agent_studio.mcp.catalog import parse_mcp_tool
 from agent_studio.mcp.client import (
-    MCPAuthorizationError, MCPClientUnavailableError, MCPOutcomeUnknownError,
+    MCPAuthorizationError, MCPClientUnavailableError, MCPError, MCPOutcomeUnknownError,
 )
 from agent_studio.mcp.http_client import StreamableHTTPClient
 from agent_studio.mcp.http_transport import resolve_endpoint
@@ -38,8 +38,30 @@ async def peer():
             size = int(headers.lower().split(b"content-length: ")[1].split(b"\r\n")[0])
             msg = json.loads(await reader.readexactly(size))
             calls.append(msg["method"])
+            if mode["value"] in ("initialize", "denied"):
+                if msg["method"] == "server/discover":
+                    code = -32601 if mode["value"] == "initialize" else -32602
+                    body = json.dumps({"jsonrpc": "2.0", "error": {"code": code, "message": "error"},
+                                       "id": msg["id"]}).encode()
+                    writer.write(b"HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nConnection: close\r\n"
+                                 + f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+                    await writer.drain()
+                    return
+                assert b"mcp-method:" not in headers.lower() and "_meta" not in msg["params"]
+                if msg["method"] == "initialize":
+                    assert b"mcp-protocol-version:" not in headers.lower()
+                    assert msg["params"]["protocolVersion"] == "2025-11-25"
+                else:
+                    assert b"mcp-protocol-version: 2025-11-25" in headers.lower()
+                if msg["method"] == "notifications/initialized":
+                    assert "id" not in msg
+                    writer.write(b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    await writer.drain()
+                    return
             if msg["method"] == "server/discover":
                 data = {"supportedVersions": [PROTOCOL_VERSION], "capabilities": {"tools": {}}}
+            elif msg["method"] == "initialize":
+                data = {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}}
             elif msg["method"] == "tools/list":
                 name = "changed" if mode["value"] == "changed" else "submit"
                 data = {"tools": [{"name": name, "inputSchema": {"type": "object"}}]}
@@ -82,6 +104,34 @@ async def peer():
             yield client, mode, calls, started, disconnected
         finally:
             await client.close()
+
+
+async def test_initialize_only_after_method_not_found(peer):
+    client, mode, calls, *_ = peer
+    mode["value"] = "denied"
+    with pytest.raises(MCPError) as error:
+        await client.start()
+    assert error.value.code == -32602 and calls == ["server/discover"]
+    mode["value"] = "initialize"
+    result = await client.call_tool("submit")
+    assert result["structuredContent"]["accepted"] and client.protocol_version == "2025-11-25"
+    assert calls[1:] == ["server/discover", "initialize", "notifications/initialized", "tools/list", "tools/call"]
+
+
+async def test_file_credential_requires_exact_target(peer, monkeypatch, tmp_path):
+    client, _, calls, *_ = peer
+    target = client._transport.config.url
+    monkeypatch.setattr("agent_studio.mcp.http_transport.API_DIR", tmp_path)
+    monkeypatch.delenv("MCP_BEARER_EXAMPLE", raising=False)
+    monkeypatch.setenv("STUDIO_MCP_CREDENTIAL_TARGETS", json.dumps({"EXAMPLE": target + "/other"}))
+    (tmp_path / ".env.mcp").write_text("MCP_BEARER_EXAMPLE=example-key\n", encoding="utf-8-sig")
+    client._transport.config = MCPHTTPServer(url=target, credential_ref="EXAMPLE")
+    with pytest.raises(MCPAuthorizationError):
+        await client.start()
+    assert not calls
+    monkeypatch.setenv("STUDIO_MCP_CREDENTIAL_TARGETS", json.dumps({"EXAMPLE": target}))
+    await client.start()
+    assert calls == ["server/discover", "tools/list"]
 
 
 @pytest.mark.parametrize("fault", ["disconnect", "timeout"])
