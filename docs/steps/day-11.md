@@ -175,9 +175,9 @@ uv run --locked cmd.exe /d /c 'python -m scripts.mcp_probe | python -u -m script
 
 ## 11.4 · 动态工具进入正式运行链
 
-**正式模块已迁移，运行接入待实现。** 协议、Client 和 Server 位于 [agent_studio/mcp](../../apps/api/src/agent_studio/mcp/)。探针和两个命令行入口保留，scripts.mcp_protocol 仅兼容旧导入。Runtime 后续依赖发现、列举、调用和关闭操作，保留 D07 本地实现和 D10 Skill。11.6 增加 HTTP 传输时，Loop 无需知道连接类型。
+**正式模块和内置 stdio 服务运行接入已验收。** 协议、Client 和 Server 位于 [agent_studio/mcp](../../apps/api/src/agent_studio/mcp/)。探针和两个命令行入口保留，scripts.mcp_protocol 仅兼容旧导入。Runtime 依赖发现、列举、调用和关闭操作，保留 D07 本地实现和 D10 Skill。11.6 增加 HTTP 传输时，Loop 无需知道连接类型。
 
-迁移后复验原探针与 Server 入口、正式 Client 并发启动、发现与列举，正常退出且 pending 为空。相同诊断命令的 npm 仍返回 Vue 3.5.48，GitHub 返回 TOOL_RATE_LIMITED，核对匿名 API 额度剩余 0。已用受控结果确认诊断入口成功返回 0、工具失败返回 1。待配额恢复后补验迁移后的 GitHub 成功路径。
+迁移后复验原探针与 Server 入口、正式 Client 并发启动、发现与列举，正常退出且 pending 为空。相同诊断命令的 npm 仍返回 Vue 3.5.48，GitHub 返回 TOOL_RATE_LIMITED，核对匿名 API 额度剩余 0。已用受控结果确认诊断入口成功返回 0、工具失败返回 1。配额恢复后已在 11.4-B 补验 GitHub 成功路径。
 
 ### 11.4-A 动态工具目录已验收
 
@@ -189,25 +189,52 @@ uv run --locked cmd.exe /d /c 'python -m scripts.mcp_probe | python -u -m script
 
 内联边界验收覆盖两种清洗后同名、超长相同前缀、中文和表情、6 种非法元数据、已授权与未授权的重复声明。仅在受控实验中强制两个工具生成同一别名，确认拒绝覆盖。目录按服务构建，跨服务注册时仍需由 Registry 拒绝冲突。冻结 dataclass 只能防止属性重新赋值，Schema 副本仍需按只读方式使用。
 
-### 11.4-B 当前动手
+### 11.4-B 动态参数校验和统一分发已验收
 
-在 apps/api 已执行 `uv add "jsonschema>=4.22,<5" "referencing>=0.35,<1"`，`uv lock --check --offline` 通过。用发现的两份 Schema 独立验证合法参数及 required、enum、additionalProperties、pattern 拒绝路径。只发送发现和列举两个 RPC。另验证非法 Schema 和未解析引用会抛错。这些结果只覆盖依赖和 Schema，Registry 尚未接入。
+在 apps/api 已执行 `uv add "jsonschema>=4.22,<5" "referencing>=0.35,<1"`，`uv lock --check --offline` 通过。用发现的两份 Schema 独立验证合法参数及 required、enum、additionalProperties、pattern 拒绝路径。只发送发现和列举两个 RPC。另验证非法 Schema 和未解析引用会抛错。这一步单独核验依赖和 Schema。
 
-学习者修改 [tools/registry.py](../../apps/api/src/agent_studio/tools/registry.py)，新增 mcp/adapter.py。本地 ToolSpec 和 MCP 适配器提供一致的参数描述与调用方法。Registry 保留 definitions、list_tools、execute、can_retry 及统一结果，旧 Pydantic 模型、Skill 和本地 handler 继续工作。注册时按 [MCP Schema 规则](https://modelcontextprotocol.io/specification/2026-07-28/basic) 检查方言与结构，复用 Draft202012Validator。使用空 referencing.Registry 限制解析来源，保留文档内引用，禁止自动联网。请求时先验证模型参数，失败不得发出 tools/call。使用本轮授权目录和已建立连接，关闭仍由连接持有者负责。
+改造 [tools/registry.py](../../apps/api/src/agent_studio/tools/registry.py)，新增 [mcp/adapter.py](../../apps/api/src/agent_studio/mcp/adapter.py)。本地 ToolSpec 和 MCP 适配器提供一致的参数描述与调用方法。Registry 保留 definitions、list_tools、execute、can_retry 及统一结果，旧 Pydantic 模型、Skill 和本地 handler 继续工作。注册时按 [MCP Schema 规则](https://modelcontextprotocol.io/specification/2026-07-28/basic) 检查方言与结构，复用 Draft202012Validator。使用空 referencing.Registry 限制解析来源，保留文档内引用，禁止自动联网。请求时先验证模型参数，失败不得发出 tools/call。使用本轮授权目录和已建立连接，关闭仍由连接持有者负责。
 
-### 11.4 运行接入与验收范围
+**故障复盘**　原 invoke 和 _parse_result 重复解析，纯文本结果会变成空字典，列表会被拒绝。现只解析一次，优先取结构化结果，非对象值放入 value，只有文本时合并到 text。失败时只从内置服务映射已知错误码，外部错误原文不交给模型。超时和连接错误各自分类。MCP 默认不自动重试，避免重复提交有副作用的操作。
 
-1. **发现与命名**　将服务稳定 ID 与原始工具名作为工具身份，生成模型可用的唯一名称并保存反向映射。不同服务、本地工具和 Skill 内部工具同名时不覆盖。展示名称变化不改变原授权。
-2. **校验与执行**　复用 Tool Registry 的定义、分发与结果接口。本地工具沿用 Pydantic，MCP 工具按发现的 inputSchema 动态校验，保留引用、枚举和必填字段。未知或不支持的 Schema 给出原因。禁止为每个外部工具手写参数类或专用分支。
-3. **权限与 Skill**　先计算本轮可用业务工具，再筛选 Skill，最后注册内部读取工具。保存绑定、依赖检查、工具发布给模型、Middleware 拦截共用同一授权规则。为旧 Skill 保留明确的业务名映射，不按同名自动授权。仅有 MCP 工具的 Agent 也能进入 Loop。
-4. **执行控制**　调用复用 Harness 的剩余预算、并发、取消和审计。区分协议、连接及工具业务错误，只有平台确认只读且故障可重试时才重试。明确连接归属和释放点，避免每次工具调用单独启动进程。时间线记录脱敏服务标识、工具名、耗时和结果。
+在 apps/api 用 `uv run --locked --offline python -u -` 运行临时验收。一个注册表同时容纳两项本地工具、两项 MCP 工具和两个 Skill 工具。真实库只读验证 dependency-upgrade-review 1.0.0 正文与 references/checklist.md。8 组非法输入没有发出 RPC。两条 npm 路径均返回 Vue 3.5.48，自建 MCP 返回 GitHub v3.5.48 和 5 条变更，未知工具返回协议错误，关闭连接后返回不可用。进程正常退出、等待项与借出数据库连接均为 0。
 
-验收使用本地与 MCP 同名工具、一个新增动态工具、非法参数及未授权请求。验证调用命中预期服务，拒绝时没有发出工具请求，旧版 Skill 仍可用。记录本地工具与 MCP 工具的选择、参数、结果和错误差异。
+另用受控 search 工具验证新 Schema 无需新增参数类，非法方言、结构、断裂引用及参数被拒绝。验证文本、列表、布尔值、空值、缺失结果、连接异常、错误文本脱敏和任务取消。这部分没有连接第三方服务。
+
+### 11.4-C 从授权到时间线已验收
+
+**配置与归属**　当前由服务端在 apps/api/.env.runtime 或环境变量指定内置 stdio 服务的授权。保持原有本地授权不变。示例 UUID 仅作说明，实际使用已有 Agent 的 ID。
+
+```dotenv
+STUDIO_MCP_GRANTS='{"11111111-1111-4111-8111-111111111111":["get_npm_latest"]}'
+STUDIO_MCP_SKILL_ALIASES='{"get_npm_latest":"get_npm_latest"}'
+```
+
+第一项按 Agent 授予该服务的原始工具名。第二项左侧是旧技能依赖，右侧是授权目录里的远端名称。两者即使同名也要显式设置。只设置映射不能获得权限。已授权的本地实现优先满足同名旧依赖。未配置 MCP 时不启子进程。建议配置变更后重启 API，新增工具需要重新发现。授权由每次请求及新 Turn 重新读取，已开始的 Turn 使用本轮注册表。11.7～11.9 将持久化配置和逐工具授权接入 Studio。
+
+| 顺序 | 发生什么 | 为什么 |
+| --- | --- | --- |
+| 1 | FastAPI lifespan 创建 [MCPRuntime](../../apps/api/src/agent_studio/mcp/runtime.py)，按配置启动独立进程并发现工具 | 一个 API 进程共享连接，避免每次调用都创建进程。发现失败时关闭这条连接，保留本地能力 |
+| 2 | 依赖检查、草稿保存和 Turn 使用 resolve_tool_access，取授权与可用目录的交集 | 先确定真实能执行的业务工具，再筛选技能，防止技能声明自行扩大权限 |
+| 3 | [executor](../../apps/api/src/agent_studio/runtime/executor.py) 按轮组装注册表，按需加入 Skill 读取器。显式激活在第 0 轮完成 | 连接可共享，已激活的技能、读过的资料和预算不能串轮。别名映射只说明如何调用 |
+| 4 | Loop 发布注册表定义，模型返回工具名和参数。审计包裹策略，策略通过后 Harness 才申请许可并计时 | 模型即使猜出未授权名称，也无法绕过白名单；审计能看见拦截 |
+| 5 | Registry 调用 adapter，在本地验证后用原名发出 RPC。Client 按 RPC ID 匹配，Loop 按模型调用 ID 回填 | 两个 ID 服务于不同边界，收到结果后由下一次模型决策生成回答 |
+| 6 | 工具来源取自注册表，执行事件经 SSE 发出并保存在 PostgreSQL，历史按 step.key 合并 | 支持刷新后恢复。时间线只展示受控字段，不含完整参数、技能正文和远端内容 |
+| 7 | API 关停先等 Turn 结束，再关闭 MCP，最后释放数据库池 | 仍在执行的任务可能等待 RPC 或写入终态，需要保留这两类资源 |
+
+**真实验收**　在 apps/api 执行 `uv run --locked --offline --env-file ../../infra/.env python -u -`。临时进程将 ASGI 应用的数据库引擎指向 agent_studio_migrations，使用真实 lifespan、FastAPI 路由、后台任务、方舟、stdio 和 npm。权限只设置在验收进程，未改用户本地配置。
+
+- 创建临时技能 npm-version-check，必需依赖为 get_npm_latest。两个临时 Agent 各自查询依赖并保存草稿。未授权方不可用、保存返回 422。仅授权 MCP 一方可用、保存返回 200。4 次手动构造的越权调用在中间件被拦截，没有发送工具 RPC。
+- 一条真实 Turn 的执行顺序为显式激活技能 5 ms → 首次模型决策 2999 ms → MCP 查 Vue 1351 ms → 第二次模型决策 1289 ms。结果 vue 3.5.48。方舟输入 2332、输出 104、共 2436 Token。SSE 返回 8 条步骤事件和 1 个终态，历史合并为 4 步。审计与历史携带相同服务 ID。移除临时授权后依赖检查变为不可用。
+- 清理两个 Agent、技能版本和策略、会话、Turn 与事件。关闭时子进程退出码 0，任务表、pending 和借出的数据库连接均为空。另验空配置无子进程、缺少显式映射、同名本地优先、超时不重试及取消释放许可。迟到响应不影响下一次列举。当前取消停止 Client 等待，无法中断服务端已发出的 HTTP 请求。
+- 根目录 `pnpm api:generate`、`pnpm api:check`、`pnpm --dir apps/studio run typecheck` 通过。使用 Vite SSR 渲染 RunTimeline，确认 MCP 和本地工具标签可区分。浏览器点击与独立 SDK 互通留至 11.5。apps/api 运行 `uv run --locked --offline python -m pytest -q tests/test_middleware.py tests/test_harness.py tests/test_turn_lifecycle.py`，13 项通过。
+
+**面试追问**　为什么模型只看见已授权工具仍需要执行时拦截？工具列表只影响模型如何选择，执行前检查才决定平台会不会发请求。为什么不用整份工具目录满足 Skill 依赖？服务可提供某项能力，不代表该 Agent 拥有权限。
 
 ## 11.5 · SDK 互通和真实模型验收
 
 - 记录双方支持的协议版本与 SDK 版本。分别用独立 SDK 客户端访问自建 Server、自研 Client 访问兼容的独立服务，完成发现、列举、真实调用和错误返回。互通受阻时记录具体缺口。
-- 经学习者授权后，从 Studio 让真实 Agent 查 npm，再根据返回版本查 GitHub。关联模型调用 ID、MCP 请求 ID 和 Turn 时间线，核对实际来源、权限、延迟、累计 Token 和进程回收。保留 D07 同题对照，区分真实调用和受控故障。
+- 按项目验收授权，从 Studio 让真实 Agent 查 npm，再根据返回版本查 GitHub。关联模型调用 ID、MCP 请求 ID 和 Turn 时间线，核对实际来源、权限、延迟、累计 Token 和进程回收。保留 D07 同题对照，区分真实调用和受控故障。
 - 复盘客户端如何匹配响应、谁释放连接、SDK 能替代哪些内部实现。11.6 复用客户端接口，避免另建一套工具注册和执行链。
 
 ## 11.6 · Streamable HTTP 与连接授权
