@@ -109,6 +109,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agents/{agent_id}/mcp-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取可选 MCP 工具和独立的本地权限 */
+        get: operations["mcp_options_api_agents__agent_id__mcp_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agents/{agent_id}/sessions": {
         parameters: {
             query?: never;
@@ -413,7 +430,8 @@ export interface paths {
         /** 检查技能版本依赖 */
         get: operations["check_skill_dependencies_endpoint_api_skills_versions__version_id__dependencies_get"];
         put?: never;
-        post?: never;
+        /** 预览编辑中草稿的技能依赖 */
+        post: operations["preview_dependencies_api_skills_versions__version_id__dependencies_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -499,6 +517,8 @@ export interface components {
             limits?: components["schemas"]["ExecutionLimits"];
             /** Max Tokens */
             max_tokens: number;
+            /** Mcp Tools */
+            mcp_tools?: components["schemas"]["MCPBinding"][];
             /** Model Key */
             model_key: string;
             /** Skills */
@@ -682,6 +702,60 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** MCPBinding */
+        MCPBinding: {
+            /**
+             * Definition Id
+             * Format: uuid
+             */
+            definition_id: string;
+            /**
+             * Server Id
+             * Format: uuid
+             */
+            server_id: string;
+            /** Skill Alias */
+            skill_alias?: string | null;
+            /** Tool Name */
+            tool_name: string;
+        };
+        /** MCPOption */
+        MCPOption: {
+            /**
+             * Definition Id
+             * Format: uuid
+             */
+            definition_id: string;
+            /** Description */
+            description: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Model Name */
+            model_name: string;
+            /**
+             * Server Id
+             * Format: uuid
+             */
+            server_id: string;
+            /** Server Name */
+            server_name: string;
+            /** Stale */
+            stale: boolean;
+            /** Tool Name */
+            tool_name: string;
+            /**
+             * Transport
+             * @enum {string}
+             */
+            transport: "http" | "stdio";
+        };
+        /** MCPOptions */
+        MCPOptions: {
+            /** Local Tools */
+            local_tools: string[];
+            /** Tools */
+            tools: components["schemas"]["MCPOption"][];
+        };
         /** ModelErrorDetail */
         ModelErrorDetail: {
             /** Code */
@@ -749,10 +823,14 @@ export interface components {
              * @enum {string}
              */
             kind: "model" | "tool";
+            /** Mcp Definition Id */
+            mcp_definition_id?: string | null;
             /** Mcp Request Id */
             mcp_request_id?: number | null;
             /** Mcp Server Id */
             mcp_server_id?: string | null;
+            /** Mcp Server Name */
+            mcp_server_name?: string | null;
             /** Mcp Tool */
             mcp_tool?: string | null;
             /** Mcp Transport */
@@ -1702,6 +1780,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mcp_options_api_agents__agent_id__mcp_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPOptions"];
                 };
             };
             /** @description Validation Error */
@@ -3081,6 +3190,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SkillError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_dependencies_api_skills_versions__version_id__dependencies_post: {
+        parameters: {
+            query: {
+                agent_id: string;
+            };
+            header?: never;
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MCPBinding"][];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillDependencyCheck"];
                 };
             };
             /** @description Validation Error */

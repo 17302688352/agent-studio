@@ -5,7 +5,25 @@ import {
 } from '@agent-studio/sdk/agents'
 import { defaults as limitDefaults, limitFields, mergeLimits, validLimits, type Limits } from './executionLimits'
 
-type EditableDraft = Draft & { limits: Limits, skills: NonNullable<Draft['skills']> }
+import type { MCPBinding } from '@agent-studio/sdk/mcp'
+type EditableDraft = Draft & { limits: Limits, skills: NonNullable<Draft['skills']>, mcp_tools: MCPBinding[] }
+
+const grantKey = (t: MCPBinding) => JSON.stringify([t.server_id, t.tool_name])
+const equal = (a?: MCPBinding, b?: MCPBinding) =>
+  a?.definition_id === b?.definition_id && (a?.skill_alias ?? null) === (b?.skill_alias ?? null)
+
+// 按服务和原名做三方合并。双方都改过同一授权时采用服务端版本，不能复活已撤销的权限。
+function mergeTools(base: MCPBinding[], local: MCPBinding[], remote: MCPBinding[]) {
+  const index = (list: MCPBinding[]) => new Map(list.map(t => [grantKey(t), t]))
+  const [before, edited, merged] = [base, local, remote].map(index)
+  for (const key of new Set([...before.keys(), ...edited.keys()])) {
+    const item = edited.get(key)
+    if (equal(before.get(key), item) || !equal(before.get(key), merged.get(key))) continue
+    if (item) merged.set(key, item)
+    else merged.delete(key)
+  }
+  return [...merged.values()]
+}
 
 // 绑定顺序决定提前加载顺序，换版、排序与切换加载模式都属于编辑。
 function sameSkills(a: EditableDraft['skills'], b: EditableDraft['skills']) {
@@ -27,6 +45,7 @@ function defaults(snapshot?: Snapshot): EditableDraft {
     limits: { ...limitDefaults, ...draft?.limits },
     // PUT 会替换整份草稿，修改提示词时也要原样带上绑定及预加载设置。
     skills: draft?.skills?.map(binding => ({ ...binding })) ?? [],
+    mcp_tools: draft?.mcp_tools?.map(tool => ({ ...tool })) ?? [],
   }
 }
 
@@ -51,6 +70,8 @@ export function useAgentDraft(id: string) {
       original.system_prompt !== draft.value.system_prompt ||
       original.max_tokens !== draft.value.max_tokens ||
       !sameSkills(original.skills, draft.value.skills) ||
+      original.mcp_tools.length !== draft.value.mcp_tools.length ||
+      original.mcp_tools.some(t => !equal(t, draft.value.mcp_tools.find(v => grantKey(v) === grantKey(t)))) ||
       limitFields.some(({ key }) => original.limits[key] !== draft.value.limits[key])
   })
   const valid = computed(() => !!model.value && !!draft.value.system_prompt.trim() &&
@@ -110,8 +131,8 @@ export function useAgentDraft(id: string) {
         }
       } else if (status === 422) {
         const issue = cause instanceof ApiError ? cause.issue : undefined
-        saveError.value = issue?.loc[2] === 'skills'
-          ? `技能绑定无效，${issue.msg}。本地修改已保留。`
+        saveError.value = issue?.loc[2] === 'skills' || issue?.loc[2] === 'mcp_tools'
+          ? `${issue.msg}。本地修改已保留。`
           : '配置未通过校验，请检查模型、生成参数、执行限制和技能绑定。'
       } else if (status === 404) {
         saveError.value = '智能体已归档或不存在，请先复制提示词。'
@@ -157,6 +178,7 @@ export function useAgentDraft(id: string) {
       limits: mergeLimits(original.limits, local.limits, latest.limits),
       // 将有序绑定视为一个字段，避免逐项合并出同名的两个版本。
       skills: sameSkills(original.skills, local.skills) ? latest.skills : local.skills,
+      mcp_tools: mergeTools(original.mcp_tools, local.mcp_tools, latest.mcp_tools),
     }
   })
 

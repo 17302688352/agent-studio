@@ -9,6 +9,7 @@ import {
 import type { Agent } from '@agent-studio/sdk/agents'
 import type { Skill } from '@agent-studio/sdk/skills'
 import SkillBindings from '../skills/SkillBindings.vue'
+import McpBindings from '../mcp/McpBindings.vue'
 import { useSkills } from '../skills/useSkills'
 import Modal from '../../components/Modal.vue'
 import AgentIcon from '../agents/AgentIcon.vue'
@@ -176,7 +177,8 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <SkillBindings v-show="!focused" v-model="draft.skills" :agent="id" :items="skills"
+        <McpBindings v-show="!focused" v-model="draft.mcp_tools" :agent="id" :disabled="saving" @refresh="refreshSkills" />
+        <SkillBindings v-show="!focused" v-model="draft.skills" :agent="id" :items="skills" :tools="draft.mcp_tools"
           :loading="fetchingSkills" :failed="skillsFailed" :disabled="saving"
           @refresh="refreshSkills" @available="available = $event" />
         <div v-show="!focused" class="parameters">
@@ -221,7 +223,7 @@ onUnmounted(() => {
       </footer>
     </Modal>
     <Modal v-if="remote" wide title="草稿有了新版本" @close="remote = undefined">
-      <p>另一处修改已保存。继续编辑会保留你改过的字段，其余字段采用最新值。技能及其顺序整体保留，确认后仍需手动保存。</p>
+      <p>继续编辑会保留你的修改。双方都改过的同一 MCP 授权采用最新版本，请复核后再保存。</p>
       <div class="comparison">
         <section v-for="item in [{ title: '最新版本 r' + remote.agent.revision, value: remote.draft }, { title: '继续编辑后的内容', value: merged }]" :key="item.title">
           <h3>{{ item.title }}</h3>
@@ -232,6 +234,10 @@ onUnmounted(() => {
                 {{ byId.get(skill.version_id)?.version }} · {{ skill.preload ? '预加载' : '按需' }}</small>
             </div>
             <div v-if="!item.value.skills?.length"><small>未绑定技能</small></div>
+            <div v-for="t in item.value.mcp_tools" :key="t.server_id + '/' + t.tool_name">
+              <small>MCP · {{ t.tool_name }} · {{ t.server_id.slice(0, 8) }} / {{ t.definition_id.slice(0, 8) }} {{ t.skill_alias || '' }}</small>
+            </div>
+            <div v-if="!item.value.mcp_tools?.length"><small>未授权 MCP 工具</small></div>
             <dl class="limits-comparison">
               <div v-for="{ key, label, unit } in limitFields" :key="key"
                 :class="{ differs: merged?.limits[key] !== (remote.draft?.limits?.[key] ?? limitDefaults[key]) }">

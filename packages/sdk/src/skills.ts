@@ -28,6 +28,7 @@ export function setSkillEnabled(id: string, enabled: boolean) {
   })
 }
 
-export function checkSkill(id: string, agent: string, signal?: AbortSignal) {
-  return requestJSON<DependencyCheck>(path(id) + '/dependencies?agent_id=' + encodeURIComponent(agent), { signal })
+export function checkSkill(id: string, agent: string, signal?: AbortSignal, proposed?: Schemas['MCPBinding'][]) {
+  return requestJSON<DependencyCheck>(path(id) + '/dependencies?agent_id=' + encodeURIComponent(agent),
+    proposed ? { method: 'POST', body: proposed, signal } : { signal })
 }

@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from agent_studio.mcp.schemas import MCPBinding
 from agent_studio.runtime.harness import ExecutionLimits
 
 # 与 agents.revision 的 PostgreSQL INTEGER 范围对齐，拒绝布尔值和字符串隐式转换。
@@ -93,6 +94,7 @@ class AgentDraft(BaseModel):
     # 旧草稿缺少执行参数时使用默认值，读取不会改写数据库。
     limits: ExecutionLimits = Field(default_factory=ExecutionLimits)
     skills: list[AgentSkillBinding] = Field(default_factory=list)
+    mcp_tools: list[MCPBinding] = Field(default_factory=list)
 
     # 先把各项解析为 UUID，再在整份草稿上检查重复绑定。
     @model_validator(mode="after")

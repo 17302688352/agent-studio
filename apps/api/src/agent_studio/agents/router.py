@@ -35,7 +35,9 @@ from agent_studio.agents.service import (
 from agent_studio.chat import stream_reply
 from agent_studio.chat_http import SSE_RESPONSE, sse_response
 from agent_studio.database import get_session
-from agent_studio.mcp.runtime import resolve_tool_access
+from agent_studio.mcp.bindings import MCPBindingError, list_options
+from agent_studio.mcp.router import local_management
+from agent_studio.mcp.schemas import MCPOptions
 from agent_studio.skills.bindings import SkillBindingError
 
 NOT_FOUND = {404: {"model": AgentError, "description": "Agent 不存在或已归档"}}
@@ -170,6 +172,13 @@ async def get_agent_draft_endpoint(
     return draft
 
 
+@router.get("/{agent_id}/mcp-options", summary="读取可选 MCP 工具和独立的本地权限")
+async def mcp_options(agent_id: UUID, request: Request, session: AsyncSession = Depends(get_session)) -> MCPOptions:
+    if not local_management(request):
+        raise HTTPException(403, "仅允许本机管理 MCP 工具")
+    return await list_options(session, agent_id)
+
+
 # 将业务校验失败映射到草稿字段，方便编辑器区分绑定失效和修订冲突。
 @router.put(
     "/{agent_id}/draft",
@@ -184,10 +193,9 @@ async def save_agent_draft_endpoint(
     session: AsyncSession = Depends(get_session),
 ) -> AgentDraftRead:
     try:
-        access = resolve_tool_access(agent_id, request.app.state.mcp)
-        return await save_agent_draft(
-            session, agent_id, body, available_tools=access.dependencies,
-        )
+        if "mcp_tools" in body.draft.model_fields_set and not local_management(request):
+            raise HTTPException(403, "仅允许本机管理 MCP 工具")
+        return await save_agent_draft(session, agent_id, body)
     except AgentModelNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -197,11 +205,11 @@ async def save_agent_draft_endpoint(
                 "msg": "模型不存在或不可用",
             }],
         ) from exc
-    except SkillBindingError as exc:
+    except (SkillBindingError, MCPBindingError) as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=[{
-                "loc": ["body", "draft", "skills"],
+                "loc": ["body", "draft", "mcp_tools" if isinstance(exc, MCPBindingError) else "skills"],
                 "type": "value_error",
                 "msg": str(exc),
             }],

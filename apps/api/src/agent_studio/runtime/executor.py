@@ -15,7 +15,8 @@ from agent_studio.agents.service import AgentRevisionConflictError
 from agent_studio.chat import ReplyDelta, ReplyDone, stream_reply
 from agent_studio.config import RuntimeSettings
 from agent_studio.exceptions import ModelError, ModelInvalidResponseError, ModelTimeoutError
-from agent_studio.mcp.runtime import MCPRuntime, resolve_tool_access
+from agent_studio.mcp.dynamic import load_access
+from agent_studio.tools import get_available_tools
 from agent_studio.runtime.context import load_history
 from agent_studio.runtime.events import append_delta, append_progress
 from agent_studio.runtime.harness import (
@@ -55,7 +56,6 @@ async def execute_turn(
     agent_id: UUID,
     turn_id: UUID,
     started_at: float,
-    mcp: MCPRuntime | None = None,
 ) -> None:
     async with session_factory() as session:
         turn = await start_turn(session, turn_id)
@@ -125,7 +125,9 @@ async def execute_turn(
                             parts.clear()
 
                     settings = RuntimeSettings()
-                    access = resolve_tool_access(agent_id, mcp, settings)
+                    access = await load_access(
+                        session_factory, agent_id, snapshot.mcp_tools, get_available_tools(agent_id, settings=settings),
+                    )
                     # 先按业务工具权限筛选技能，读取技能本身不能满足业务依赖。
                     catalog = await load_skill_catalog(
                         session,

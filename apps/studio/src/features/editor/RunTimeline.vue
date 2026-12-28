@@ -22,8 +22,8 @@ const number = new Intl.NumberFormat('zh-CN')
 
 function toolName(step: RunStep) {
   if (step.mcp_tool) {
-    if (step.mcp_tool === 'get_npm_latest') return 'MCP · 查询 npm 版本'
-    if (step.mcp_tool === 'get_github_release') return 'MCP · 查询 GitHub 发布记录'
+    if (step.mcp_transport === 'stdio' && step.mcp_tool === 'get_npm_latest') return 'MCP · 查询 npm 版本'
+    if (step.mcp_transport === 'stdio' && step.mcp_tool === 'get_github_release') return 'MCP · 查询 GitHub 发布记录'
     return 'MCP · ' + step.mcp_tool
   }
   if (step.name === 'read_skill') return '激活技能'
@@ -50,6 +50,7 @@ function tag(step: RunStep) {
     return '未完成'
   }
   if (denied(step)) return skillTool(step) ? '已拦截' : '未授权'
+  if (step.error_code === 'MCP_REVIEW_REQUIRED') return '需复核'
   if (step.error_code === 'TOOL_TIMEOUT') return '超时'
   if (step.error_code === 'TOOL_OUTCOME_UNKNOWN') return '结果未知'
   if (step.error_code === 'TOOL_AUTH_FAILED') return '认证失败'
@@ -69,7 +70,7 @@ function icon(step: RunStep) {
 }
 
 function detail(step: RunStep) {
-  if (denied(step) && skillTool(step)) return step.summary
+  if (denied(step) && (skillTool(step) || step.mcp_tool)) return step.summary
   if (denied(step)) return '当前智能体未获授权，服务端已拦截请求。此工具没有执行。'
   if (step.error_code === 'TOOL_TIMEOUT') return '工具未在时限内返回，模型可以根据其他结果继续回答。'
   if (step.state === 'limit') return '已用完决策次数，本次请求的工具没有执行。'
@@ -114,8 +115,9 @@ function source(url?: string | null) {
           <p v-if="detail(step)" class="description">{{ detail(step) }}</p>
           <p class="identity">{{ step.iteration === 0 ? '首次决策前' : '第 ' + step.iteration + ' 次决策' }} · {{ step.mcp_tool || step.name }}<template v-if="step.error_code"> · {{ step.error_code }}</template></p>
           <p v-if="step.mcp_server_id" class="identity">
-            MCP 服务 · <template v-if="step.mcp_transport">{{ step.mcp_transport === 'http' ? 'Streamable HTTP' : 'stdio' }} · </template>{{ step.mcp_server_id }}
+            {{ step.mcp_server_name || 'MCP 服务' }} · <template v-if="step.mcp_transport">{{ step.mcp_transport === 'http' ? 'Streamable HTTP' : 'stdio' }} · </template>{{ step.mcp_server_id }}
           </p>
+          <p v-if="step.mcp_definition_id" class="identity">授权定义 · {{ step.mcp_definition_id }}</p>
           <p v-if="step.model_call_ref" class="identity">
             模型调用 · {{ step.model_call_ref }}<template v-if="step.mcp_request_id != null">　RPC #{{ step.mcp_request_id }}</template>
           </p>

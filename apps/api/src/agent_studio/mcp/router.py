@@ -20,18 +20,21 @@ DB = Annotated[AsyncSession, Depends(get_session)]
 
 
 # D16 统一认证前，管理入口只允许本机与本地 Studio。错误不回显原始请求或凭据。
+def local_management(request: Request) -> bool:
+    local = {"127.0.0.1", "::1", "localhost"}
+    origin = request.headers.get("origin")
+    allowed = {str(request.base_url).rstrip("/"), "http://127.0.0.1:5176", "http://localhost:5176"}
+    return bool(request.client and request.client.host in local and request.url.hostname in local
+                and (not origin or origin in allowed) and request.headers.get("sec-fetch-site") != "cross-site")
+
+
 class ManagementRoute(APIRoute):
     def get_route_handler(self):
         handler = super().get_route_handler()
 
         async def protected(request: Request) -> Response:
             try:
-                local = {"127.0.0.1", "::1", "localhost"}
-                origin = request.headers.get("origin")
-                allowed = {str(request.base_url).rstrip("/"), "http://127.0.0.1:5176", "http://localhost:5176"}
-                if (not request.client or request.client.host not in local
-                        or request.url.hostname not in local or (origin and origin not in allowed)
-                        or request.headers.get("sec-fetch-site") == "cross-site"):
+                if not local_management(request):
                     raise ManagementError(403, "MCP_LOCAL_ONLY", "仅允许本机管理 MCP 服务")
                 return await handler(request)
             except RequestValidationError:

@@ -50,6 +50,7 @@ class MCPToolRecord(Base):
 
 class AgentMCPTool(Base):
     __tablename__ = "agent_mcp_tools"
+    __table_args__ = (Index("ix_agent_mcp_tools_agent", "agent_id"),)
 
     # 只引用服务，目录工具消失时保留原授权记录供复核。
     server_id: Mapped[UUID] = mapped_column(
@@ -60,3 +61,4 @@ class AgentMCPTool(Base):
     )
     tool_name: Mapped[str] = mapped_column(String(256), primary_key=True)
     definition_id: Mapped[UUID]
+    skill_alias: Mapped[str | None] = mapped_column(String(64))

@@ -14,6 +14,8 @@ from agent_studio.agents.schemas import (
     AgentUpdate,
 )
 from agent_studio.models.service import get_model_option
+from agent_studio.mcp.bindings import read_bindings, replace_bindings, validate_selection
+from agent_studio.tools import get_available_tools
 from agent_studio.skills.bindings import validate_skill_bindings
 
 
@@ -196,6 +198,7 @@ async def archive_agent(
         if agent is None:
             await _raise_write_error(session, agent_id)
 
+        await replace_bindings(session, agent_id, [])
         result = AgentRead.model_validate(agent)
 
     return result
@@ -205,11 +208,11 @@ async def get_agent_draft(
     session: AsyncSession,
     agent_id: UUID,
 ) -> AgentDraftRead | None:
-    # 1. 查询 Agent，排除已归档记录
+    # 共享锁覆盖草稿与授权的两次读取，不能把旧修订拼到新授权上。
     stmt = select(Agent).where(
         Agent.id == agent_id,
         Agent.archived_at.is_(None),
-    )
+    ).with_for_update(read=True)
     agent = await session.scalar(stmt)
 
     # 2. 不存在时返回 None
@@ -220,7 +223,9 @@ async def get_agent_draft(
     return AgentDraftRead(
         agent_id=agent.id,
         revision=agent.revision,
-        draft=agent.draft_config,
+        draft=None if agent.draft_config is None else {
+            **agent.draft_config, "mcp_tools": await read_bindings(session, agent_id),
+        },
     )
 
 
@@ -237,15 +242,27 @@ async def save_agent_draft(
         raise AgentModelNotFoundError("模型不存在或不可用")
 
     # 2. 将草稿转换为 JSON 兼容的字典
-    draft_config = data.draft.model_dump(mode="json")
+    draft_config = data.draft.model_dump(mode="json", exclude={"mcp_tools"})
+    local = get_available_tools(agent_id) if available_tools is None else available_tools
 
     # 3. 批量校验绑定，失败时保留原草稿与修订号
     async with session.begin():
+        current = await session.scalar(select(Agent).where(
+            Agent.id == agent_id, Agent.archived_at.is_(None), Agent.revision == data.revision,
+        ).with_for_update())
+        if current is None:
+            await _raise_write_error(session, agent_id)
+        previous = await read_bindings(session, agent_id)
+        # 旧客户端省略该字段时保留授权。显式 [] 才表示全部撤销。
+        selected = data.draft.mcp_tools if "mcp_tools" in data.draft.model_fields_set else previous
+        dependencies = await validate_selection(session, selected, previous, local, lock=True)
+        existing_skills = {UUID(item["version_id"]) for item in (current.draft_config or {}).get("skills", [])}
         await validate_skill_bindings(
             session,
             agent_id=agent_id,
             version_ids=[binding.version_id for binding in data.draft.skills],
-            available_tools=available_tools,
+            available_tools=dependencies,
+            retained=existing_skills,
         )
 
         # 4. 执行带 revision 条件的原子 UPDATE
@@ -268,11 +285,13 @@ async def save_agent_draft(
         if agent is None:
             await _raise_write_error(session, agent_id)
 
-        # 6. 构造 AgentDraftRead
+        # 6. 同一事务替换授权。失败时 Agent 修订和绑定一起回滚。
+        if selected != previous:
+            await replace_bindings(session, agent_id, selected)
         result = AgentDraftRead(
             agent_id=agent.id,
             revision=agent.revision,
-            draft=agent.draft_config,
+            draft={**agent.draft_config, "mcp_tools": selected},
         )
 
     # 7. 返回结果

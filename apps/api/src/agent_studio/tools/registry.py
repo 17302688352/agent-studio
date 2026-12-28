@@ -83,6 +83,8 @@ class MCPOrigin:
     server_id: UUID
     remote_name: str
     transport: Literal["stdio", "http"] = "stdio"
+    server_name: str | None = None
+    definition_id: UUID | None = None
 
 
 class ToolRegistry:

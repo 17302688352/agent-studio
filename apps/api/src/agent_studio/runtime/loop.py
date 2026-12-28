@@ -50,7 +50,7 @@ def tool_outcome(
         # MCP 结果可来自第三方，仅展示受控摘要，禁止把原始响应或任意链接写入历史。
         if step.mcp_server_id is not None:
             fields = {}
-            if step.mcp_server_id == DEPENDENCY_SERVER_ID and step.mcp_tool in (
+            if (step.mcp_transport == "stdio" or step.mcp_server_id == DEPENDENCY_SERVER_ID) and step.mcp_tool in (
                 "get_npm_latest", "get_github_release",
             ):
                 for key in ("package", "version"):
@@ -126,6 +126,8 @@ async def execute_single_tool(
         key=f"tool-{iteration}-{index}", kind="tool", iteration=iteration,
         name=call.name if origin else public_tool_name(call.name), state="running",
         mcp_server_id=origin.server_id if origin else None,
+        mcp_server_name=origin.server_name if origin else None,
+        mcp_definition_id=origin.definition_id if origin else None,
         mcp_transport=origin.transport if origin else None,
         mcp_tool=origin.remote_name if origin else None,
         model_call_ref=context.call_ref if iteration > 0 and (origin or call.name in registry.names) else None,

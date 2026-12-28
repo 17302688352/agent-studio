@@ -11,6 +11,7 @@ from agent_studio.agents.service import (
     get_agent_draft,
 )
 from agent_studio.models.service import get_model_option
+from agent_studio.mcp.schemas import MCPBinding
 from agent_studio.runtime.harness import ExecutionLimits
 
 
@@ -27,6 +28,7 @@ class AgentDebugSnapshot:
     max_tokens: int
     limits: ExecutionLimits
     skills: tuple[AgentSkillBinding, ...] = ()
+    mcp_tools: tuple[MCPBinding, ...] = ()
 
 
 # 固定同一修订的模型、提示词、执行限制和技能绑定，构建目录时再检查可用性。
@@ -62,4 +64,5 @@ async def prepare_debug_snapshot(
         max_tokens=draft.max_tokens,
         limits=draft.limits,
         skills=tuple(draft.skills),
+        mcp_tools=tuple(draft.mcp_tools),
     )

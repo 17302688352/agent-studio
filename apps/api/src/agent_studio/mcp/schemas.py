@@ -11,6 +11,30 @@ class RequestBody(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
 
+class MCPBinding(RequestBody):
+    server_id: UUID
+    tool_name: str = Field(min_length=1, max_length=256)
+    definition_id: UUID
+    skill_alias: str | None = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_-]{0,63}$")
+
+
+class MCPOption(BaseModel):
+    server_id: UUID
+    server_name: str
+    transport: Literal["http", "stdio"]
+    enabled: bool
+    stale: bool
+    tool_name: str
+    definition_id: UUID
+    description: str
+    model_name: str
+
+
+class MCPOptions(BaseModel):
+    tools: list[MCPOption]
+    local_tools: list[str]
+
+
 class ServerCreate(RequestBody):
     name: str = Field(min_length=1, max_length=100)
     transport: Literal["stdio", "http"]

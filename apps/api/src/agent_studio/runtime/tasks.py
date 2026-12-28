@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
 )
 
-from agent_studio.mcp.runtime import MCPRuntime
 from agent_studio.runtime.executor import execute_turn
 from agent_studio.runtime.service import finish_turn
 
@@ -18,11 +17,8 @@ class TurnTaskManager:
     def __init__(
         self,
         session_factory: async_sessionmaker[AsyncSession],
-        *,
-        mcp: MCPRuntime | None = None,
     ) -> None:
         self._session_factory = session_factory
-        self._mcp = mcp
         self._tasks: dict[UUID, asyncio.Task[None]] = {}
 
     # 去重后在调度前记下起点，执行器读到草稿时再据此计算截止时间。
@@ -43,7 +39,6 @@ class TurnTaskManager:
                 agent_id=agent_id,
                 turn_id=turn_id,
                 started_at=started_at,
-                mcp=self._mcp,
             ),
             name=f"turn-{turn_id}",
         )

@@ -79,6 +79,13 @@
             "title": "Max Tokens",
             "type": "integer"
           },
+          "mcp_tools": {
+            "items": {
+              "$ref": "#/components/schemas/MCPBinding"
+            },
+            "title": "Mcp Tools",
+            "type": "array"
+          },
           "model_key": {
             "minLength": 1,
             "title": "Model Key",
@@ -555,6 +562,129 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "MCPBinding": {
+        "additionalProperties": false,
+        "properties": {
+          "definition_id": {
+            "format": "uuid",
+            "title": "Definition Id",
+            "type": "string"
+          },
+          "server_id": {
+            "format": "uuid",
+            "title": "Server Id",
+            "type": "string"
+          },
+          "skill_alias": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skill Alias"
+          },
+          "tool_name": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Tool Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server_id",
+          "tool_name",
+          "definition_id"
+        ],
+        "title": "MCPBinding",
+        "type": "object"
+      },
+      "MCPOption": {
+        "properties": {
+          "definition_id": {
+            "format": "uuid",
+            "title": "Definition Id",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "model_name": {
+            "title": "Model Name",
+            "type": "string"
+          },
+          "server_id": {
+            "format": "uuid",
+            "title": "Server Id",
+            "type": "string"
+          },
+          "server_name": {
+            "title": "Server Name",
+            "type": "string"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "tool_name": {
+            "title": "Tool Name",
+            "type": "string"
+          },
+          "transport": {
+            "enum": [
+              "http",
+              "stdio"
+            ],
+            "title": "Transport",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server_id",
+          "server_name",
+          "transport",
+          "enabled",
+          "stale",
+          "tool_name",
+          "definition_id",
+          "description",
+          "model_name"
+        ],
+        "title": "MCPOption",
+        "type": "object"
+      },
+      "MCPOptions": {
+        "properties": {
+          "local_tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Local Tools",
+            "type": "array"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/MCPOption"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tools",
+          "local_tools"
+        ],
+        "title": "MCPOptions",
+        "type": "object"
+      },
       "ModelErrorDetail": {
         "properties": {
           "code": {
@@ -739,6 +869,18 @@
             "title": "Kind",
             "type": "string"
           },
+          "mcp_definition_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mcp Definition Id"
+          },
           "mcp_request_id": {
             "anyOf": [
               {
@@ -761,6 +903,17 @@
               }
             ],
             "title": "Mcp Server Id"
+          },
+          "mcp_server_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mcp Server Name"
           },
           "mcp_tool": {
             "anyOf": [
@@ -2759,6 +2912,49 @@
         ]
       }
     },
+    "/api/agents/{agent_id}/mcp-options": {
+      "get": {
+        "operationId": "mcp_options_api_agents__agent_id__mcp_options_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "读取可选 MCP 工具和独立的本地权限",
+        "tags": [
+          "Agents"
+        ]
+      }
+    },
     "/api/agents/{agent_id}/sessions": {
       "get": {
         "operationId": "list_sessions_endpoint_api_agents__agent_id__sessions_get",
@@ -4691,6 +4887,71 @@
           }
         },
         "summary": "检查技能版本依赖",
+        "tags": [
+          "Skills"
+        ]
+      },
+      "post": {
+        "operationId": "preview_dependencies_api_skills_versions__version_id__dependencies_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/MCPBinding"
+                },
+                "title": "Bindings",
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDependencyCheck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "预览编辑中草稿的技能依赖",
         "tags": [
           "Skills"
         ]

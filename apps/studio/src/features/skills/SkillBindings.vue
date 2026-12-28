@@ -4,10 +4,11 @@ import { ArrowUpRight, BookOpen, Check, ChevronUp, Plus, Search, X } from '@luci
 import { Button as TButton } from 'tdesign-vue-next'
 import { checkSkill, type SkillBinding, type Skill, type DependencyCheck } from '@agent-studio/sdk/skills'
 import Modal from '../../components/Modal.vue'
+import type { MCPBinding } from '@agent-studio/sdk/mcp'
 import SkillMark from './SkillMark.vue'
 
 const bindings = defineModel<SkillBinding[]>({ required: true })
-const props = defineProps<{ agent: string; items: Skill[]; loading: boolean; failed: boolean; disabled: boolean }>()
+const props = defineProps<{ agent: string; items: Skill[]; loading: boolean; failed: boolean; disabled: boolean; tools: MCPBinding[] }>()
 const emit = defineEmits<{ refresh: []; available: [list: Skill[]] }>()
 const open = ref(false)
 const query = ref('')
@@ -23,8 +24,8 @@ const options = computed(() => filtered.value.slice(0, visible.value))
 watch(query, () => { visible.value = 8 })
 
 // 仅检查已绑定和选择器当前展示的版本，刷新后放弃旧结果。
-watch([() => props.items, () => props.loading], () => { checks.value = {} })
-watch(() => [bindings.value, props.items, open.value, options.value, props.loading], (_, __, cleanup) => {
+watch([() => props.items, () => props.loading, () => props.tools], () => { checks.value = {} })
+watch(() => [bindings.value, props.items, open.value, options.value, props.loading, props.tools], (_, __, cleanup) => {
   if (props.loading) return
   const controller = new AbortController()
   cleanup(() => controller.abort())
@@ -32,7 +33,7 @@ watch(() => [bindings.value, props.items, open.value, options.value, props.loadi
   if (open.value) for (const item of options.value) ids.add(item.id)
   for (const id of ids) {
     if (!byId.value.get(id)?.enabled || id in checks.value) continue
-    checkSkill(id, props.agent, controller.signal)
+    checkSkill(id, props.agent, controller.signal, props.tools)
       .then(result => { if (!controller.signal.aborted) checks.value[id] = result })
       .catch(() => { if (!controller.signal.aborted) checks.value[id] = null })
   }
@@ -51,7 +52,7 @@ function issue(id: string) {
   if (!v.enabled || check?.enabled === false) return '已停用'
   if (check === null) return '依赖检查失败，请重试'
   if (!check) return '检查工具权限中…'
-  if (!check.available) return '缺少必需工具 ' + check.missing_required_tools.join('、')
+  if (!check.available) return '不可用 · 缺少必需工具 ' + check.missing_required_tools.join('、')
   return ''
 }
 function begin() {
@@ -91,6 +92,7 @@ function moveUp(index: number) {
       <div class="name">
         <strong>{{ byId.get(binding.version_id)?.name || binding.version_id.slice(0, 8) }}</strong>
         <small v-if="issue(binding.version_id)" class="warning">{{ issue(binding.version_id) }}</small>
+        <small v-else-if="checks[binding.version_id]?.missing_optional_tools.length">可用 · 缺少可选工具 {{ checks[binding.version_id]?.missing_optional_tools.join('、') }}</small>
         <small v-else>v{{ byId.get(binding.version_id)?.version }}</small>
       </div>
       <select v-model="binding.preload" :aria-label="'加载方式 ' + byId.get(binding.version_id)?.name" :disabled="disabled">

@@ -7,7 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_studio.agents.service import AgentNotFoundError
 from agent_studio.database import get_session
-from agent_studio.mcp.runtime import resolve_tool_access
+from agent_studio.mcp.bindings import MCPBindingError, read_bindings, validate_selection
+from agent_studio.mcp.router import local_management
+from agent_studio.mcp.schemas import MCPBinding
+from agent_studio.tools import get_available_tools
 from agent_studio.skills.schemas import (
     SkillDependencyCheck,
     SkillError,
@@ -122,16 +125,37 @@ async def set_skill_version_enabled_endpoint(
     },
 )
 async def check_skill_dependencies_endpoint(
-    request: Request,
     version_id: UUID,
     agent_id: UUID,
     session: AsyncSession = Depends(get_session),
 ) -> SkillDependencyCheck:
+    return await _dependencies(session, version_id, agent_id, None)
+
+
+# 未保存的工具选择仅用于预览技能可用性，不能写入授权或发起调用。
+@router.post("/versions/{version_id}/dependencies", summary="预览编辑中草稿的技能依赖")
+async def preview_dependencies(
+    request: Request, version_id: UUID, agent_id: UUID, bindings: list[MCPBinding],
+    session: AsyncSession = Depends(get_session),
+) -> SkillDependencyCheck:
+    if not local_management(request):
+        raise HTTPException(403, "仅允许本机预览工具绑定")
+    return await _dependencies(session, version_id, agent_id, bindings)
+
+
+async def _dependencies(
+    session: AsyncSession, version_id: UUID, agent_id: UUID, bindings: list[MCPBinding] | None,
+) -> SkillDependencyCheck:
     try:
-        access = resolve_tool_access(agent_id, request.app.state.mcp)
+        local = get_available_tools(agent_id)
+        async with session.begin():
+            selected = await read_bindings(session, agent_id) if bindings is None else bindings
+            available = await validate_selection(session, selected, [], local)
         result = await check_skill_dependencies(
-            session, version_id, agent_id, available_tools=access.dependencies,
+            session, version_id, agent_id, available_tools=available,
         )
+    except MCPBindingError as exc:
+        raise HTTPException(422, str(exc)) from exc
     except AgentNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

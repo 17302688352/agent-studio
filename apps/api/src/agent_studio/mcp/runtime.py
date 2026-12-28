@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from dataclasses import dataclass
+from typing import Protocol
 from uuid import UUID
 
 from agent_studio.config import MCPHTTPServer, RuntimeSettings
@@ -9,7 +10,7 @@ from agent_studio.mcp.catalog import build_mcp_catalog
 from agent_studio.mcp.client import MCPClient, MCPError
 from agent_studio.mcp.http_client import StreamableHTTPClient
 from agent_studio.tools import build_tool_registry, get_available_tools
-from agent_studio.tools.registry import ToolRegistry
+from agent_studio.tools.registry import MCPOrigin, RegisteredTool, ToolRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +19,7 @@ DEPENDENCY_SERVER_ID = UUID("70d97ea4-de52-41b1-8919-f860337e9336")
 
 
 class MCPRuntime:
-    """API 进程拥有连接，Turn 只借用已发现的工具。"""
+    """11.6 独立协议诊断使用的连接池。Studio 的运行授权由 dynamic.load_access 读取。"""
 
     def __init__(self) -> None:
         self.client = MCPClient()
@@ -98,10 +99,15 @@ class MCPRuntime:
         self._http.clear()
 
 
+class RemoteTool(RegisteredTool, Protocol):
+    @property
+    def origin(self) -> MCPOrigin: ...
+
+
 @dataclass(frozen=True)
 class ToolAccess:
     local: frozenset[str]
-    remote: dict[str, MCPToolAdapter]
+    remote: dict[str, RemoteTool]
     aliases: dict[str, str]
 
     # 技能可以依赖已授权的模型名或显式业务映射，调用权限始终只看注册名。
@@ -123,7 +129,7 @@ class ToolAccess:
         return "\n\n技能中的业务工具请按以下映射调用右侧工具名：\n" + "\n".join(lines)
 
 
-# 保存草稿、检查依赖与每轮执行共用权限计算。旧技能优先使用已授权的本地实现。
+# 仅供独立协议诊断使用，环境中的测试授权不合并到 Studio。
 def resolve_tool_access(
     agent_id: UUID,
     runtime: MCPRuntime | None,

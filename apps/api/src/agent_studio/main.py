@@ -13,11 +13,9 @@ from agent_studio.chat_http import (
     ModelErrorResponse,
     sse_response,
 )
-from agent_studio.config import RuntimeSettings
 from agent_studio.database import build_app_engine, build_session_factory
 from agent_studio.exceptions import ModelError
 from agent_studio.mcp.router import router as mcp_router
-from agent_studio.mcp.runtime import MCPRuntime
 from agent_studio.models.router import router as models_router
 from agent_studio.runtime.router import router as runtime_router
 from agent_studio.runtime.service import interrupt_stale_turns
@@ -34,10 +32,7 @@ async def lifespan(app: FastAPI):
 
     app.state.session_factory = build_session_factory(engine)
 
-    app.state.mcp = MCPRuntime()
-    app.state.turn_task_manager = TurnTaskManager(
-        app.state.session_factory, mcp=app.state.mcp,
-    )
+    app.state.turn_task_manager = TurnTaskManager(app.state.session_factory)
 
     try:
         async with app.state.session_factory() as session:
@@ -49,18 +44,14 @@ async def lifespan(app: FastAPI):
                 count,
             )
 
-        await app.state.mcp.start(RuntimeSettings())
         yield
     finally:
         # shutdown 还需要写入终态，必须在释放连接池之前执行。
         try:
             await app.state.turn_task_manager.shutdown()
         finally:
-            # 等 Turn 完成收尾再关共享 MCP 连接，最后释放数据库连接池。
-            try:
-                await app.state.mcp.close()
-            finally:
-                await engine.dispose()
+            # 每个 MCP 调用自行关闭连接，等待 Turn 结束后再释放数据库连接池。
+            await engine.dispose()
 
 
 app = FastAPI(

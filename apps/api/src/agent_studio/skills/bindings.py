@@ -18,6 +18,7 @@ async def validate_skill_bindings(
     agent_id: UUID,
     version_ids: list[UUID],
     available_tools: frozenset[str] | None = None,
+    retained: set[UUID] | None = None,
 ) -> None:
     if not version_ids:
         return
@@ -53,11 +54,13 @@ async def validate_skill_bindings(
         name = row["name"]
         if name in seen_names:
             raise SkillBindingError("同一技能不能绑定多个版本")
-        if not row["enabled"]:
+        # 不能因旧技能失效阻止撤权。保留绑定供修复，运行目录仍按实时策略过滤。
+        retained_version = retained and row["id"] in retained
+        if not row["enabled"] and not retained_version:
             raise SkillBindingError(f"技能 {name} 已停用")
 
         missing_tools = set(row["required_tools"]) - available_tools
-        if missing_tools:
+        if missing_tools and not retained_version:
             tool_name = sorted(missing_tools)[0]
             raise SkillBindingError(f"技能 {name} 缺少必需工具 {tool_name}")
 

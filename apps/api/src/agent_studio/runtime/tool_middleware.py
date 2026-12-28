@@ -93,6 +93,7 @@ def _audit(scope: dict[str, str]) -> ToolMiddleware:
                 record.update(
                     tool=context.origin.remote_name,
                     mcp_server_id=str(context.origin.server_id),
+                    mcp_definition_id=str(context.origin.definition_id) if context.origin.definition_id else None,
                     mcp_transport=context.origin.transport,
                     mcp_request_id=current_tool_rpc.get(),
                 )

@@ -11,6 +11,12 @@ export type Tool = S['ToolRead']
 export type Reference = S['ToolReference']
 export type Discovery = S['Discovery']
 export type Trial = S['TrialResult']
+export type MCPBinding = S['MCPBinding']
+export type MCPOption = S['MCPOption']
+export type MCPOptions = S['MCPOptions']
+
+export const getMcpOptions = (agent: string, signal: AbortSignal) =>
+  requestJSON<MCPOptions>('/api/agents/' + encodeURIComponent(agent) + '/mcp-options', { signal })
 
 const root = '/api/mcp/servers'
 const path = (id: string) => root + '/' + encodeURIComponent(id)
