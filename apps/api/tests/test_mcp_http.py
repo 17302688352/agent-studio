@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
@@ -13,9 +15,12 @@ from agent_studio.mcp.catalog import parse_mcp_tool
 from agent_studio.mcp.client import (
     MCPAuthorizationError, MCPClientUnavailableError, MCPError, MCPOutcomeUnknownError,
 )
+from agent_studio.mcp.dynamic import BoundTool
 from agent_studio.mcp.http_client import StreamableHTTPClient
 from agent_studio.mcp.http_transport import resolve_endpoint
+from agent_studio.mcp.operations import _definition
 from agent_studio.mcp.protocol import PROTOCOL_VERSION
+from agent_studio.mcp.schemas import ServerRead, ToolRead
 from agent_studio.runtime.harness import ExecutionLimits, RunBudget
 from agent_studio.runtime.loop import append_tool_results
 from agent_studio.tools.calls import ToolCall
@@ -116,6 +121,50 @@ async def test_initialize_only_after_method_not_found(peer):
     result = await client.call_tool("submit")
     assert result["structuredContent"]["accepted"] and client.protocol_version == "2025-11-25"
     assert calls[1:] == ["server/discover", "initialize", "notifications/initialized", "tools/list", "tools/call"]
+
+
+@pytest.mark.parametrize(("fault", "expected"), [
+    ("revoked", "TOOL_FORBIDDEN"),
+    ("revoked_during_discovery", "TOOL_FORBIDDEN"),
+    ("schema_changed", "MCP_REVIEW_REQUIRED"),
+    ("authorized", None),
+])
+async def test_bound_tool_checks_access_before_rpc(peer, monkeypatch, fault, expected):
+    """只替代授权查询结果。用回环服务收到的请求区分握手、发现和真正执行。"""
+    client, mode, calls, *_ = peer
+    mode["value"] = "initialize"
+    monkeypatch.setenv("STUDIO_MCP_LOOPBACK_PORT", str(client._transport.loopback_port))
+    server = ServerRead(
+        id=uuid4(), name="Example", transport="http", target=client._transport.config.url,
+        revision=2, created_at=datetime.now(UTC), discovered_at=datetime.now(UTC), last_error=None,
+    )
+    schema = {"type": "object"}
+    if fault == "schema_changed":
+        schema["required"] = ["project"]
+    saved = _definition({"name": "submit", "inputSchema": schema})
+    tool = ToolRead(**saved.model_dump(), definition_id=uuid4())
+    agent_id = uuid4()
+    factory = MagicMock()
+
+    # 第二次查库时，远端已收到 tools/list，但还不应收到 tools/call。
+    async def lookup(_query):
+        if fault == "revoked" or (fault == "revoked_during_discovery" and "tools/list" in calls):
+            return None
+        return agent_id
+
+    factory.return_value.__aenter__.return_value.scalar = AsyncMock(side_effect=lookup)
+    bound = BoundTool(agent_id, factory, server, tool, None)
+    if expected:
+        with pytest.raises(ToolExecutionError) as error:
+            await bound.invoke("{}")
+        assert error.value.code == expected
+    else:
+        assert await bound.invoke("{}") == {"accepted": True}
+    discovery = ["server/discover", "initialize", "notifications/initialized", "tools/list"]
+    if fault == "revoked":
+        assert not calls
+    else:
+        assert calls == discovery + ([] if expected else ["tools/call"])
 
 
 async def test_file_credential_requires_exact_target(peer, monkeypatch, tmp_path):

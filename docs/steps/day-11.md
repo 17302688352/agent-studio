@@ -2,6 +2,8 @@
 
 [实战计划](../../agent-studio-v1-plan.md) · [D10 技能](day-10.md) · [D12 RAG 语料](day-12.md) · [进度](../progress.md)
 
+**复习入口**　先看[用 GitLab 复盘一次完整调用](#用-gitlab-复盘一次完整调用)。11.1～11.6 记录学习时的阶段实现。当前 Studio 的工具权限以 11.9 的关系表为准，HTTP 凭据与握手以 11.10 的 GitLab 实测为准。
+
 本章可跨多个学习日，覆盖 stdio、Streamable HTTP、平台管理和第三方接入。用户问「Vue 的 npm latest 是多少」，Agent 通过 stdio 调用独立服务中的 get_npm_latest，拿到来源可核验的结果。随后把同一条链路扩展到 GitHub 发布记录。保留 D07 本地调用作为对照。
 
 | STEP | 动手内容 | 能观察到什么 | 时间 |
@@ -471,3 +473,64 @@ GitLab.com 通过 Streamable HTTP 协商到 2025-11-25。以下结果是验收�
 - 合并请求。当前无打开的 MR。读取已合并的 !6，调用 `get_merge_request` 时用 `"include":["diffs"]` 和 `"detail":"full_patch"`。设 `diffs_first=5`，第二页把 endCursor 传给 diffs_after。两页 diffHeadSha 一致，共 9 个不同文件，增加 359 行、删除 8 行，未发现截断。
 - 真实对话。经 5176 代理调用 Studio API，临时 Agent 草稿保存后重读，仅授权 list_branches，本地工具 0 个。一次 Turn 的 SSE 历史依次为模型选工具、GitLab RPC 5 成功、模型回答 master 的短号 aa7720fa。两次推理共输入 1768、输出 135，合计 1903 Token。提交补丁和 MR 补丁仅用于试调，未发给模型。
 - 撤权。移除草稿绑定后，旧快照加载到的远端工具为 0。直接调用撤权前保留的工具对象得到 TOOL_FORBIDDEN，在该次调用中未观察到外部 DNS 解析或连接尝试。临时 Agent、会话、Turn、13 条事件均已清理，保留 GitLab 服务及目录。此轮覆盖 API、SSE 和真实模型，未另做浏览器点击回归，也未让模型审查代码。
+
+## 用 GitLab 复盘一次完整调用
+
+**一句话**　模型负责提议去查哪个工具，Studio 后端负责决定能不能查、带什么身份去查、把结果交还给谁。GitLab 只处理它收到的协议请求。
+
+### 先弄清是谁在和谁说话
+
+| 角色 | 在本项目里是谁 | 负责什么 |
+| --- | --- | --- |
+| 操作者 | Studio 网页 | 配置连接、复核定义、按 Agent 授权，查看步骤和回答 |
+| MCP Host | FastAPI 内的 Agent Runtime | 管理模型上下文、工具注册表、权限、预算、审计和工具结果 |
+| MCP Client | 后端为本次调用建立的连接 | 协商协议、列举工具、关联请求和响应、关闭连接 |
+| MCP Server | GitLab 的 MCP 端点 | 声明工具，按 GitLab 身份和项目权限执行查询 |
+| 模型 | 方舟上的对话模型 | 根据问题和可见 Schema 选择工具、生成参数，再读结果组织答案 |
+
+网页和 FastAPI 通过 HTTP 与 SSE 交互。模型通过 Tool Calling 提议调用。Client 与 Server 传输 JSON-RPC，stdio 通过子进程的标准输入输出传输，Streamable HTTP 通过 HTTP 请求并接收 JSON 或 SSE 响应。浏览器收到的步骤事件由平台持久化和补读，不能把它等同于远端 MCP 响应流。
+
+### 为什么查一个分支会出现 RPC 5
+
+用问题「master 现在指向哪个提交？」回放。项目默认分支为 main，省略目标分支就可能查错。下面是实际路径的简化表示，省略凭据、项目路径和协商字段。
+
+~~~text
+Studio 管理端                      先发现 59 个工具，给临时 Agent 只勾选 list_branches
+Turn 启动                         读取草稿版本和当前授权，取交集，注册 1 个远端工具
+方舟第一次决策                    返回模型工具名、参数和 tool_call_id
+策略、预算、注册表                 还原服务 ID 和原名，检查当前授权
+Client → GitLab  1                server/discover → -32601
+Client → GitLab  2                initialize → 协商 2025-11-25
+Client → GitLab  通知             notifications/initialized → HTTP 202
+Client → GitLab  4                tools/list → 比对已保存的定义指纹
+后端                              再查授权，用 JSON Schema 校验参数
+Client → GitLab  5                tools/call(list_branches, arguments) → master 指向 aa7720fa
+后端                              关闭连接，按 tool_call_id 回填 role=tool 消息
+方舟第二次决策                    根据分支记录形成最终回答
+Studio                            展示时间线、流式文本与用量，断线可按事件序号补读
+~~~
+
+这里的 5 是本项目 HTTP 传输层分配的序号。它对每次 POST 递增，初始化通知占用一次计数但报文没有 id。不同协议和分页数会改变序号。模型的 tool_call_id 配对模型消息，RPC id 配对单次协议请求，Turn ID 关联整轮记录，事件 sequence 用于断线补读。四者不能混用。
+
+### 做过前端后端开发，怎样记住这条链
+
+可以把 tools/list 想成远程接口目录，把 inputSchema 想成运行时可校验的入参声明。模型相当于一个能动态选择接口的调用方。TypeScript 编译通过不能保证它给的 JSON 合法，所以在 [Adapter](../../apps/api/src/agent_studio/mcp/adapter.py) 里仍要校验参数。返回值要回填给正确的模型调用。模型从未持有 GitLab 令牌。
+
+| 问题 | 决定答案的地方 |
+| --- | --- |
+| 为什么能发现 59 个却只给模型 1 个？ | 管理目录描述服务能力。授权表按 Agent、服务 ID、原名和确认版本限制范围。[load_access](../../apps/api/src/agent_studio/mcp/dynamic.py) 用快照与实时授权取交集 |
+| 为什么目录里有工具也会报权限不足？ | Studio 决定是否允许发出请求，GitLab 判断令牌的项目权限。实测读提交还需 Code → Read。补平台授权无法修复 GitLab 侧拒绝 |
+| 为什么模型已经选中，还要检查两次？ | 模型思考与排队期间可能撤权，握手和发现期间也可能撤权。前者查库失败就不联网，后者可完成握手但不得发送 tools/call。已发出的请求无法靠撤销本地配置追回 |
+| 为什么每次都重新发现？ | 已保存目录方便浏览和生成模型 Schema。调用前比较指纹，防止远端已变。代价是握手和发现耗时。每次调度独立开短会话，等待 GitLab 时不借用数据库连接 |
+| 两个服务都有同名工具怎么办？ | 用服务 UUID 和原名生成模型可用的唯一名称，由本轮注册表反查原始身份。远端同名重建后 definition_id 已变，需重新确认。Skill 映射只对应名称，不能提权 |
+| GitLab 写操作超时怎么办？ | 请求开始发送后发生断线或超时，远端可能已经执行。平台将不确定的结果标为 TOOL_OUTCOME_UNKNOWN，停止当前循环，先查业务状态。查询与写操作都不靠盲目重放恢复 |
+| 开通了 list_branches 就只能看 master 吗？ | 当前是逐工具授权，参数范围仍受 GitLab 令牌和服务端规则限制。若产品要限定项目或分支，还需在分发前加业务参数策略。提示词不能充当访问控制 |
+
+### 收尾证据与边界
+
+- 本轮使用现有 GitLab 服务，经 5176 代理执行只读连接测试与 /trial。协商 2025-11-25，目录 59 项，连接测试 4406 ms。list_branches 使用 URL 编码的项目路径作为 id，search 为 ^master$，per_page 为 1。结果耗时 929 ms、RPC 5、短号 aa7720fa。两处耗时来自不同操作。与 git rev-parse --short=8 gitlab/master 一致，git show aa7720fa --shortstat 也复核了 15 个文件、+915/-13。此轮未向模型发送数据。
+- 前次真实模型 Turn 通过 Studio API 调用，1903 Token 是那次的用量。试调能证明工具能用，模型决策、工具步骤与下一次模型回答才构成自动调用的证据。GitLab 端没有提供独立访问日志，撤权依据是客户端拒绝及未发起连接。11.9 的受控 HTTP 服务另有实际收包计数。
+- GitLab 接入时补了通用握手和凭据兼容，未编写 GitLab 专用业务工具。当前兼容路径为无会话 ID 的 2025-11-25 服务，未覆盖一切协议变体。11.8、11.9 已分别实测浏览器管理、绑定与时间线，GitLab 案例用 Studio API 验收，未重复整套页面操作。
+- [离线回归](../../apps/api/tests/test_mcp_http.py) 新增 4 种分发情形。只替代数据库授权返回值，回环 TCP 端实际统计方法。起步已撤权时零请求，发现期间撤权或 Schema 改变时零次 tools/call，有权且定义一致时调用一次。与原有重连、取消、超时、错误分类测试一起通过根目录 pnpm test。数据库并发和真实外部结果见 11.7～11.10 的实测记录。
+
+**下一步**　[10.6 技能管理](day-10.md#skill-management) 以现有版本、引用资源和逐工具授权为基础，让用户在 Studio 编写可反复使用的任务步骤。
