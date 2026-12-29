@@ -53,8 +53,8 @@ class Document(BaseModel):
 
 
 # 文档 ID 供后续问题标注引用，同一清单内必须唯一。
-def load_manifest() -> list[Document]:
-    docs = TypeAdapter(list[Document]).validate_json(MANIFEST.read_bytes())
+def load_manifest(data: bytes | None = None) -> list[Document]:
+    docs = TypeAdapter(list[Document]).validate_json(MANIFEST.read_bytes() if data is None else data)
     if not docs or len({d.id for d in docs}) != len(docs):
         raise ValueError("语料清单为空或文档 ID 重复")
     return docs

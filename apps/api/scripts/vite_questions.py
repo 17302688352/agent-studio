@@ -1,76 +1,14 @@
 """用固定原文校验 Vite 问题集，按给定的排名回放证据覆盖情况。"""
 
 import argparse
+import json
 from collections import defaultdict
 from collections.abc import Iterator
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
-from scripts.vite_corpus import API, Document, load_manifest
-
-QUESTIONS = API / "corpora" / "vite-questions.yaml"
-
-
-class Annotation(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, str_min_length=1)
-
-
-class Span(Annotation):
-    doc: str
-    lines: tuple[int, int]
-
-    # 标注和候选片段共用原文坐标。空行不参与覆盖率计算。
-    def positions(self, sources: dict[str, Document], raw: dict[str, list[str]]) -> set[int]:
-        if self.doc not in sources:
-            raise ValueError(f"未知文档 {self.doc}")
-        start, end = self.lines
-        sources[self.doc].location(start, end)
-        numbers = {i for i in range(start, end + 1) if raw[self.doc][i - 1].strip()}
-        if not numbers:
-            raise ValueError(f"{self.doc} {self.lines} 只有空行")
-        return numbers
-
-
-class Claim(Annotation):
-    text: str
-    any_of: list[Span] = Field(min_length=1)
-
-
-class Question(Annotation):
-    id: str
-    group: str
-    versions: list[str] = Field(min_length=1)
-    question: str
-    claims: list[Claim] = Field(default_factory=list)
-    abstain: str | None = None
-
-    # 无答案题单独检查拒答，不把空证据算成召回成功。
-    @model_validator(mode="after")
-    def check_answer(self) -> "Question":
-        if bool(self.claims) == bool(self.abstain):
-            raise ValueError(f"{self.id} 应提供结论或拒答理由，二选一")
-        return self
-
-
-# 只接受能在已校验原文中定位的证据，并核对每题声明的文档版本。
-def load_questions(
-    sources: dict[str, Document], raw: dict[str, list[str]],
-) -> dict[str, Question]:
-    data = yaml.safe_load(QUESTIONS.read_text(encoding="utf-8"))
-    rows = TypeAdapter(list[Question]).validate_python(data)
-    questions = {q.id: q for q in rows}
-    if not rows or len(questions) != len(rows):
-        raise ValueError("问题集为空或题目 ID 重复")
-    for q in rows:
-        versions = set()
-        for claim in q.claims:
-            for span in claim.any_of:
-                span.positions(sources, raw)
-                versions.add(sources[span.doc].version)
-        if q.claims and versions != set(q.versions):
-            raise ValueError(f"{q.id} 证据版本 {versions} 与标注 {q.versions} 不符")
-    return questions
+from scripts.vite_corpus import Document
+from scripts.vite_dataset import Question, Span, load_dataset
 
 
 def show(q: Question, sources: dict[str, Document], raw: dict[str, list[str]]) -> None:
@@ -111,25 +49,36 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("verify")
+    inputs = actions.add_parser("inputs", help="按行输出仅含 question 的 JSON，默认开发集")
+    inputs.add_argument("--final", metavar="VERSION", help="仅在最终评测时指定锁定版本，选择留出集")
     actions.add_parser("show").add_argument("id")
     replay = actions.add_parser("trace", help="手动给出排名，回放每一步的证据覆盖")
     replay.add_argument("id")
     replay.add_argument("ranked", type=parse_span, nargs="+", help="文档ID:起始行-结束行")
     args = parser.parse_args()
     try:
-        sources = {d.id: d for d in load_manifest()}
-        raw = {d.id: d.verify(d.local.read_bytes()) for d in sources.values()}
-        questions = load_questions(sources, raw)
+        data, sources, raw = load_dataset()
+        questions = data.dev
         if args.action == "verify":
-            rows = list(questions.values())
+            print(data.version)
+            for label, subset in (("开发集", data.dev), ("留出集", data.holdout)):
+                print(
+                    f"{label} · {len(subset)} 题，{len({q.group for q in subset.values()})} 组，"
+                    f"无答案 {sum(bool(q.abstain) for q in subset.values())} 题，"
+                    f"多结论 {sum(len(q.claims) > 1 for q in subset.values())} 题"
+                )
+            rows = [*data.dev.values(), *data.holdout.values()]
             claims = [c for q in rows for c in q.claims]
             spans = [s for c in claims for s in c.any_of]
             print(f"{len(rows)} 题，{len({q.group for q in rows})} 组，"
                   f"无答案 {sum(bool(q.abstain) for q in rows)} 题，"
                   f"{len(claims)} 条结论，{len(spans)} 处标注，"
                   f"引用 {len({s.doc for s in spans})}/{len(sources)} 份文档")
+        elif args.action == "inputs":
+            for item in data.inputs(args.final):
+                print(json.dumps(item, ensure_ascii=False))
         elif args.id not in questions:
-            parser.error(f"未知问题 {args.id}")
+            parser.error("开发集中没有该问题")
         elif args.action == "show":
             show(questions[args.id], sources, raw)
         else:

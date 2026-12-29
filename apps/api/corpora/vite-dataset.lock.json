@@ -1,0 +1,31 @@
+{
+  "version": "vite-upgrade-v1-dc116f42fc370fc0",
+  "corpus_sha256": "5443e383b269b07a286b45b4f290c585d9fd415fe3f60a2f8151154f8010b954",
+  "questions_sha256": "012d37c10125590f163564804d1db66614f48b4f81d9000c7f077b5fe5ae3834",
+  "dev": [
+    "asset",
+    "chunk",
+    "cjs",
+    "cli",
+    "css-split",
+    "json",
+    "lib-css",
+    "lib-format",
+    "migration",
+    "node",
+    "postcss",
+    "rollup",
+    "target",
+    "vendor",
+    "vue",
+    "worker"
+  ],
+  "holdout": [
+    "conditions",
+    "manifest",
+    "pnpm",
+    "sass",
+    "sourcemap",
+    "vitest"
+  ]
+}
