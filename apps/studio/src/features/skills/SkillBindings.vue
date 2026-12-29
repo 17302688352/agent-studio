@@ -39,9 +39,11 @@ const filtered = computed(() => {
 const options = computed(() => filtered.value.slice(0, visible.value))
 watch(query, () => { visible.value = 8 })
 
-// 仅检查已绑定和选择器当前展示的版本，刷新后放弃旧结果。
-watch([() => props.items, () => props.loading, () => props.tools], () => { checks.value = {} })
-watch(() => [bindings.value, props.items, open.value, options.value, staged.value.map(b => b.version_id), props.loading, props.tools], (_, __, cleanup) => {
+// 应用选择会同时关闭弹窗并补齐工具。先清掉旧权限结果，再检查本次绑定。
+watch([() => props.agent, () => props.items, () => props.loading, () => props.tools], () => {
+  checks.value = {}
+}, { flush: 'sync' })
+watch(() => [props.agent, bindings.value, props.items, open.value, options.value, staged.value.map(b => b.version_id), props.loading, props.tools], (_, __, cleanup) => {
   if (props.loading) return
   const controller = new AbortController()
   cleanup(() => controller.abort())
@@ -70,8 +72,7 @@ function issue(id: string) {
   if (!v) return '版本不存在'
   if (!v.enabled || check?.enabled === false) return '已停用'
   if (check === null) return '依赖检查失败，请重试'
-  if (!check) return '检查工具权限中…'
-  if (!check.available) return '不可用 · 缺少必需工具 ' + check.missing_required_tools.join('、')
+  if (check && !check.available) return '不可用 · 缺少必需工具 ' + check.missing_required_tools.join('、')
   return ''
 }
 const catalog = ref<MCPOption[]>([])
