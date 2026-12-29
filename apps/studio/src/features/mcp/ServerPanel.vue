@@ -114,7 +114,7 @@ async function submit() {
       </button>
       <span v-if="!server.enabled">已暂停连接与试调</span>
       <span v-else-if="report" class="ok" role="status"><Check />{{ report }}</span>
-      <span v-else-if="server.discovered_at">上次刷新 {{ date.format(new Date(server.discovered_at)) }}</span>
+      <span v-else-if="server.discovered_at" :title="'上次刷新 ' + date.format(new Date(server.discovered_at))">目录已保存 · <RouterLink class="inline-link" :to="{ name: 'agents' }">去智能体选择工具 →</RouterLink></span>
       <span v-else>尚未保存工具目录</span>
     </div>
     <div v-if="!action && error" class="warning" role="alert"><CircleAlert />{{ error }}

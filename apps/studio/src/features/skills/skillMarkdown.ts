@@ -9,5 +9,5 @@ export function followSkillLink(event: MouseEvent, files: string[], select: (fil
   if (!href) return
   event.preventDefault()
   if (/^https?:\/\//i.test(href)) window.open(href, '_blank', 'noopener,noreferrer')
-  else select(files.find(key => markdown.normalizeLink(key) === href) ?? '')
+  else select(files.find(key => markdown.normalizeLink(key) === href.split('#')[0]) ?? '')
 }

@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_studio.skills.models import SkillDraft
-from agent_studio.skills.resources import validate_resource_references
+from agent_studio.skills.resources import validate_manifest
 from agent_studio.skills.schemas import (
     SkillDraftContent, SkillDraftCreate, SkillDraftRead, SkillDraftSummary, SkillDraftUpdate,
     SkillPackage, SkillVersionDetail, SkillVersionImport,
@@ -80,12 +80,7 @@ def validate_publication(name: str, content: SkillDraftContent) -> tuple[SkillPa
     for tool in policy.required_tools + policy.optional_tools:
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", tool) or tool in {"read_skill", "read_skill_resource"}:
             raise ValueError(f"请使用有效的本地工具名或 MCP 映射名：{tool}")
-    for path in package.resources:
-        if (not path.startswith("references/") or not path.lower().endswith(".md")
-                or any(part in {"", ".", ".."} for part in path.split("/"))
-                or re.search(r'[\\:*?"<>|\x00-\x1f]', path)):
-            raise ValueError(f"请使用 references/ 下的 Markdown 相对路径：{path}")
-    validate_resource_references(package.instructions, package.resources)
+    validate_manifest(package.instructions, package.resources)
     return package, policy
 
 

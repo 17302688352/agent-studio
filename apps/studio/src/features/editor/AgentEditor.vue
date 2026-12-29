@@ -34,7 +34,8 @@ const available = ref<Skill[]>([])
 const focused = ref(false)
 const text = ref<HTMLTextAreaElement>()
 const showPreview = ref(false)
-const expanded = ref(true)
+const expanded = ref(false)
+const toolPicker = ref<InstanceType<typeof McpBindings>>()
 const editingInfo = ref(false)
 const updating = ref(false)
 const confirmingReset = ref(false)
@@ -158,6 +159,7 @@ onUnmounted(() => {
         <div class="prompt-field">
           <div class="prompt-bar">
             <label for="system-prompt">系统提示词</label>
+            <button v-if="!draft.system_prompt && !saving" class="inline-link" @click="draft.system_prompt = '你是一名工作助手。先明确用户目标，缺少关键信息时先追问。根据已有资料给出简洁、可核实的答复。'; text?.focus()">填入示例</button>
             <span class="push" role="status">{{ feedback }}</span>
             <button class="icon-button" title="复制提示词" aria-label="复制提示词" :disabled="!draft.system_prompt" @click="copy(draft.system_prompt)">
               <Check v-if="feedback === '已复制'" /><Copy v-else />
@@ -177,10 +179,10 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <McpBindings v-show="!focused" v-model="draft.mcp_tools" :agent="id" :disabled="saving" @refresh="refreshSkills" />
+        <McpBindings ref="toolPicker" v-show="!focused" v-model="draft.mcp_tools" :agent="id" :disabled="saving" @refresh="refreshSkills" />
         <SkillBindings v-show="!focused" v-model="draft.skills" :agent="id" :items="skills" :tools="draft.mcp_tools"
           :loading="fetchingSkills" :failed="skillsFailed" :disabled="saving"
-          @refresh="refreshSkills" @available="available = $event" />
+          @refresh="refreshSkills" @available="available = $event" @find-tool="toolPicker?.begin($event)" />
         <div v-show="!focused" class="parameters">
           <button class="params-toggle" :aria-expanded="expanded" aria-controls="generation" @click="expanded = !expanded">
             <SlidersHorizontal />生成参数

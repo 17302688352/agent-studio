@@ -4,7 +4,34 @@ from pathlib import Path
 from agent_studio.skills.parser import parse_skill
 from agent_studio.skills.schemas import SkillPackage
 
-MARKDOWN_LINK_PATTERN = re.compile(r"\[[^\]]*\]\(([^)]*)\)")
+MARKDOWN_LINK_PATTERN = re.compile(r"\[[^\[\]\n]*\]\(([^)\n]*)\)")
+
+
+# 资料用完整的相对路径作为 JSONB 键。压缩包、在线编辑和单独上传遵守同一条规则。
+def validate_resource_path(path: str) -> None:
+    if any(char.isspace() for char in path):
+        raise ValueError(f"请将资料路径中的空白改为短横线：{path[:256]}")
+    if (not path.startswith("references/") or not path.lower().endswith(".md")
+            or len(path) > 256 or path.split("/")[-1].lower() == ".md"
+            or any(part in {"", ".", ".."} or part.endswith((".", " ")) for part in path.split("/"))
+            or re.search(r'[\\:*?"<>|#%()\[\]\x00-\x1f]', path)):
+        raise ValueError(f"请使用 references/ 下的 Markdown 相对路径：{path[:256]}")
+
+
+def validate_manifest(instructions: str, resources: dict[str, str]) -> None:
+    seen = set()
+    for path in resources:
+        validate_resource_path(path)
+        key = path.casefold()
+        if key in seen:
+            raise ValueError(f"资料文件名重复：{path}")
+        seen.add(key)
+    validate_resource_references(instructions, resources)
+    for path, body in resources.items():
+        try:
+            validate_resource_references(body, resources)
+        except ValueError as exc:
+            raise ValueError(f"{path} 中的引用无效。{exc}") from exc
 
 
 # 导入时只从技能包的 references 目录收集 Markdown，键相对于技能根目录。
@@ -76,6 +103,7 @@ def validate_resource_references(
         link = raw_link.strip()
         if link.startswith(("http://", "https://")) or link.startswith("#"):
             continue
+        link = link.partition("#")[0]
         if not link.startswith("references/"):
             raise ValueError(f"本地资源链接必须使用 references/ 开头的相对路径：{link}")
         if "\\" in link or any(part in ("", ".", "..") for part in link.split("/")):

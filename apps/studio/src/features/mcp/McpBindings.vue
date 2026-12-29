@@ -10,6 +10,7 @@ const emit = defineEmits<{ refresh: [] }>()
 const bindings = defineModel<MCPBinding[]>({ required: true })
 const open = ref(false)
 const query = ref('')
+const dependency = ref('')
 const options = shallowRef<MCPOptions>({ tools: [], local_tools: [] })
 const staged = ref<MCPBinding[]>([])
 const loading = ref(false)
@@ -60,12 +61,14 @@ function issue(t: MCPBinding) {
   if (option.stale) return '目录失效'
   return option.definition_id === t.definition_id ? '' : '定义变化，需重新确认'
 }
-function begin() {
+// 从技能选择器进入时保留原选择，按依赖名搜索。工具和映射均需用户亲自确认。
+function begin(name = '') {
   staged.value = bindings.value.map(t => ({ ...t }))
-  query.value = ''
+  dependency.value = query.value = name
   open.value = true
   void refresh()
 }
+defineExpose({ begin })
 function remove(t: MCPBinding | MCPOption) {
   staged.value = staged.value.filter(v => key(v) !== key(t))
 }
@@ -91,8 +94,8 @@ onUnmounted(() => controller?.abort())
 
 <template>
   <section class="mcp-bind">
-    <header><Plug />MCP 工具 <small v-if="bindings.length">{{ bindings.length }}</small>
-      <button class="manage push" :disabled="disabled" @click="begin"><Plus />选择工具</button>
+    <header><Plug />MCP 工具 <small>{{ bindings.length || '连接外部服务' }}</small>
+      <button class="manage push" :disabled="disabled" @click="begin()"><Plus />选择工具</button>
     </header>
     <div v-for="t in bindings" :key="key(t)" class="bound">
       <span class="glyph" :class="{ local: indexed.get(key(t))?.transport === 'stdio' }">
@@ -105,7 +108,8 @@ onUnmounted(() => controller?.abort())
       <button class="icon-button" :disabled="disabled" :aria-label="'撤销授权 ' + t.tool_name + ' · ' + indexed.get(key(t))?.server_name" @click="bindings = bindings.filter(v => key(v) !== key(t))"><X /></button>
     </div>
     <Modal v-if="open" title="选择 MCP 工具" @close="open = false">
-      <p>只授权勾选的工具。保存草稿后生效，新增工具需单独授权。点击服务名可查看完整定义。</p>
+      <p v-if="dependency">技能需要 {{ dependency }}。勾选可信工具并设置映射，应用后回到技能选择。保存智能体草稿后生效。</p>
+      <p v-else>选择允许智能体调用的工具，保存草稿后生效。工具来自下方各服务的目录。</p>
       <div class="search">
         <Search /><input v-model="query" type="search" placeholder="搜索服务或工具" aria-label="搜索服务或工具" />
         <button class="icon-button" aria-label="重新读取工具目录" :disabled="loading" @click="refresh"><RefreshCw /></button>
@@ -132,8 +136,10 @@ onUnmounted(() => controller?.abort())
                   <button v-if="t.enabled && !t.stale" class="inline-link" @click="choose(t, true)">确认新版 {{ t.definition_id.slice(0, 8) }}</button>
                   <button class="inline-link" @click="remove(t)">撤销授权</button>
                 </div>
-                <details v-else class="note">
+                <details v-else class="note" :open="!!dependency">
                   <summary>技能映射 · {{ selected.get(key(t))?.skill_alias || '未设置' }}</summary>
+                  <button v-if="dependency && selected.get(key(t))?.skill_alias !== dependency" class="inline-link"
+                    @click="selected.get(key(t))!.skill_alias = dependency">设为 {{ dependency }}</button>
                   <input v-model.trim="selected.get(key(t))!.skill_alias" maxlength="64" :aria-label="'技能映射 ' + t.tool_name" placeholder="可选，填写技能依赖的工具名" />
                   <small>填写技能中声明的业务工具名。模型工具名为 {{ t.model_name }}</small>
                 </details>

@@ -22,6 +22,7 @@ export function useSkillEditor() {
   const loading = ref(true)
   const failed = ref(false)
   const busy = ref(false)
+  const uploading = ref(false)
   const error = ref('')
   const confirming = ref(false)
   const signature = computed(() => JSON.stringify([name.value, content.value, required.value, optional.value]))
@@ -87,7 +88,7 @@ export function useSkillEditor() {
   }
 
   async function submit(publish = false) {
-    if (busy.value || loading.value || failed.value) return
+    if (busy.value || uploading.value || loading.value || failed.value) return
     error.value = ''
     confirming.value = false
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name.value.trim())) {
@@ -110,7 +111,7 @@ export function useSkillEditor() {
     }
   }
 
-  const guard = () => !busy.value && (!dirty.value || window.confirm('有尚未保存的编辑，确定离开吗？'))
+  const guard = () => !busy.value && (!(dirty.value || uploading.value) || window.confirm('有尚未保存的编辑，确定离开吗？'))
   onBeforeRouteLeave(guard)
   onBeforeRouteUpdate(to => (busy.value && to.query.draft === draft.value?.id) || guard())
   function unload(e: BeforeUnloadEvent) {
@@ -131,5 +132,5 @@ export function useSkillEditor() {
     window.removeEventListener('keydown', shortcut)
   })
   return { name, content, required, optional, draft, fromVersion, dirty, loading, failed, busy, error,
-    confirming, savedTime, load, submit }
+    uploading, confirming, savedTime, load, submit }
 }

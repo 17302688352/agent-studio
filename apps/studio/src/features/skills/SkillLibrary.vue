@@ -8,6 +8,7 @@ import { getSkill, listSkillDrafts, setSkillEnabled, type Skill, type SkillDetai
 import Modal from '../../components/Modal.vue'
 import { useCopy } from '../editor/useCopy'
 import ImportSkill from './ImportSkill.vue'
+import UploadSkill from './UploadSkill.vue'
 import SkillMark from './SkillMark.vue'
 import { useSkills } from './useSkills'
 
@@ -39,6 +40,7 @@ const filtered = computed(() => matches.value.filter(v => status.value === 'all'
 const selected = computed(() => filtered.value.find(v => v.id === route.query.version) ?? filtered.value[0])
 const detail = ref<SkillDetail>()
 const importing = ref(false)
+const uploading = ref(false)
 const confirming = ref<Skill>()
 const saving = ref(false)
 const error = ref('')
@@ -117,7 +119,7 @@ function follow(event: MouseEvent) {
     <header class="page-title">
       <h1>技能</h1><span class="total">{{ items.length + drafts.length }}</span>
       <button class="push icon-button" title="刷新" aria-label="刷新技能" :disabled="loading" @click="load(); loadDrafts()"><RefreshCw /></button>
-      <TButton theme="default" @click="importing = true">导入技能</TButton>
+      <TButton theme="default" @click="uploading = true">导入技能</TButton>
       <TButton @click="edit()"><Plus />新建技能</TButton>
     </header>
     <p v-if="draftError" class="problem-text">草稿读取失败。<button class="inline-link" @click="loadDrafts">重试</button></p>
@@ -181,6 +183,8 @@ function follow(event: MouseEvent) {
         <BookOpen />选择草稿继续编辑，发布后即可绑定智能体。
       </section>
     </div>
+    <UploadSkill v-if="uploading" :drafts="drafts" :versions="items" @close="uploading = false"
+      @legacy="uploading = false; importing = true" @edit="edit($event)" />
     <ImportSkill v-if="importing" @close="importing = false" @imported="imported" />
     <Modal v-if="confirming" :title="confirming.enabled ? '停用这个版本？' : '启用这个版本？'" :busy="saving" @close="confirming = undefined">
       <strong>{{ confirming.name }} · v{{ confirming.version }}</strong>

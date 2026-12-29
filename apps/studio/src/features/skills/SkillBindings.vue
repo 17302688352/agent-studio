@@ -9,7 +9,7 @@ import SkillMark from './SkillMark.vue'
 
 const bindings = defineModel<SkillBinding[]>({ required: true })
 const props = defineProps<{ agent: string; items: Skill[]; loading: boolean; failed: boolean; disabled: boolean; tools: MCPBinding[] }>()
-const emit = defineEmits<{ refresh: []; available: [list: Skill[]] }>()
+const emit = defineEmits<{ refresh: []; available: [list: Skill[]]; findTool: [name: string] }>()
 const open = ref(false)
 const query = ref('')
 const staged = ref<SkillBinding[]>([])
@@ -84,7 +84,7 @@ function moveUp(index: number) {
 <template>
   <section class="bindings">
     <header>
-      <BookOpen />技能 <small v-if="bindings.length">{{ bindings.length }}</small>
+      <BookOpen />技能 <small>{{ bindings.length || '按步骤完成任务' }}</small>
       <button class="push manage" :disabled="disabled" @click="begin"><Plus />选择技能</button>
     </header>
     <div v-for="(binding, index) in bindings" :key="binding.version_id" class="bound">
@@ -109,7 +109,8 @@ function moveUp(index: number) {
         <p v-else-if="loading">正在读取技能…</p>
         <p v-else-if="!options.length">{{ items.length ? '没有匹配的版本' : '技能库为空，请先导入技能。' }}</p>
         <template v-else>
-          <button v-for="v in options" :key="v.id" class="option" :aria-pressed="active(v.id)" :disabled="!active(v.id) && !!issue(v.id)" @click="toggle(v)">
+          <template v-for="v in options" :key="v.id">
+          <button class="option" :aria-pressed="active(v.id)" :disabled="!active(v.id) && !!issue(v.id)" @click="toggle(v)">
             <SkillMark :name="v.name" />
             <span class="name">
               <strong>{{ v.name }} <small>v{{ v.version }}</small></strong>
@@ -120,6 +121,9 @@ function moveUp(index: number) {
             <span v-if="sameName(v) >= 0 && !active(v.id)" class="replace">换版</span>
             <span class="tick"><Check v-if="active(v.id)" /></span>
           </button>
+          <button v-for="tool in checks[v.id]?.missing_required_tools" :key="tool" class="find-tool inline-link"
+            @click="emit('findTool', tool)">查找工具 {{ tool }} →</button>
+          </template>
           <button v-if="filtered.length > visible" class="inline-link" @click="visible += 8">加载更多</button>
         </template>
       </div>
@@ -135,6 +139,7 @@ function moveUp(index: number) {
 
 <style scoped>
 .bindings { flex: none }
+.find-tool { margin: 0 0 10px 48px; font-size: 13px; color: #345caa; overflow-wrap: anywhere }
 header, .bound, footer, .search { display: flex; align-items: center; gap: 9px }
 header { font-size: 15px; font-weight: 600 }
 small { color: var(--muted); font-size: 12px; font-weight: 400 }

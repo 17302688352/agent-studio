@@ -9,6 +9,17 @@ export type DependencyCheck = Schemas['SkillDependencyCheck']
 export type SkillDraft = Schemas['SkillDraftRead']
 export type SkillDraftSummary = Schemas['SkillDraftSummary']
 export type SkillContent = Schemas['SkillDraftContent']
+export type SkillPreview = Schemas['SkillDraftCreate']
+
+export function previewSkill(file: File, signal?: AbortSignal) {
+  return requestJSON<SkillPreview>('/api/skills/uploads/preview?filename=' + encodeURIComponent(file.name),
+    { method: 'POST', body: file, signal })
+}
+
+export function previewResource(file: File) {
+  return requestJSON<string>('/api/skills/uploads/resource?filename=' + encodeURIComponent(file.name),
+    { method: 'POST', body: file })
+}
 
 const drafts = '/api/skills/drafts'
 

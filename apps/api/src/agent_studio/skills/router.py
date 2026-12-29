@@ -1,3 +1,5 @@
+import asyncio
+from collections.abc import Callable
 from typing import Annotated
 from uuid import UUID
 
@@ -11,7 +13,7 @@ from agent_studio.mcp.bindings import MCPBindingError, read_bindings, validate_s
 from agent_studio.mcp.router import local_management
 from agent_studio.mcp.schemas import MCPBinding
 from agent_studio.tools import get_available_tools
-from agent_studio.skills import drafts
+from agent_studio.skills import drafts, uploads
 from agent_studio.skills.schemas import (
     SkillDraftCreate,
     SkillDraftRead,
@@ -100,6 +102,50 @@ async def publish_draft(
 
 
 router.include_router(editor)
+
+
+# 直接消费文件字节，先限制实际接收量再解析，避免 multipart 临时文件和数据库事务。
+async def _preview[T](
+    request: Request, filename: str, limit: int, parse: Callable[[str, bytes], T],
+) -> T:
+    buffer = bytearray()
+    async for chunk in request.stream():
+        if len(buffer) + len(chunk) > limit:
+            raise HTTPException(413, f"上传内容不能超过 {limit // 1024} KiB")
+        buffer.extend(chunk)
+    try:
+        if not buffer:
+            raise ValueError("文件为空，请重新选择")
+        return await asyncio.to_thread(parse, filename, bytes(buffer))
+    except uploads.UploadTooLarge as exc:
+        raise HTTPException(413, str(exc)) from exc
+    except ValueError as exc:
+        raise RequestValidationError(
+            [{"type": "value_error", "loc": ("body", "file"), "msg": str(exc)}]
+        ) from exc
+
+
+binary_body = {"requestBody": {"required": True, "content": {
+    "application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
+}}}
+previews = APIRouter(
+    prefix="/uploads", dependencies=[Depends(require_editor)],
+    responses={code: {"model": SkillError} for code in (403, 413)},
+)
+Filename = Annotated[str, Query(min_length=1, max_length=256)]
+
+
+@previews.post("/preview", summary="预览 SKILL.md 或 ZIP 技能包", openapi_extra=binary_body)
+async def preview_upload(request: Request, filename: Filename) -> SkillDraftCreate:
+    return await _preview(request, filename, uploads.MAX_UPLOAD, uploads.preview_skill)
+
+
+@previews.post("/resource", summary="校验单份 Markdown 引用资料", openapi_extra=binary_body)
+async def preview_resource(request: Request, filename: Filename) -> str:
+    return await _preview(request, filename, uploads.MAX_FILE, uploads.preview_resource)
+
+
+router.include_router(previews)
 
 
 @router.get(

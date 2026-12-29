@@ -10,6 +10,12 @@ from agent_studio.skills.schemas import (
 
 
 class _SkillLoader(yaml.SafeLoader):
+    # 技能元数据只需要简单字段，拒绝别名和递归展开。
+    def compose_node(self, parent, index):
+        if self.check_event(yaml.AliasEvent):
+            raise ValueError("不支持 YAML 别名")
+        return super().compose_node(parent, index)
+
     # 仅对技能头部拒绝重复字段，避免同名版本号被后一个值覆盖。
     def construct_mapping(self, node, deep=False):
         mapping = super().construct_mapping(node, deep=deep)
@@ -31,30 +37,7 @@ def parse_skill(directory: Path) -> ParsedSkill:
     except (OSError, UnicodeError) as exc:
         raise ValueError(f"无法读取技能文件：{file_path}") from exc
 
-    lines = markdown.splitlines(keepends=True)
-    if not lines or lines[0].rstrip("\r\n") != "---":
-        raise ValueError("技能文件必须以独立的 --- 行开始 YAML 头部")
-
-    # 只取首个独立的结束标记，正文中后续的 Markdown 分隔线原样保留。
-    closing_index = next(
-        (
-            index
-            for index, line in enumerate(lines[1:], start=1)
-            if line.rstrip("\r\n") == "---"
-        ),
-        None,
-    )
-    if closing_index is None:
-        raise ValueError("技能文件缺少 YAML 头部结束标记 ---")
-
-    yaml_text = "".join(lines[1:closing_index])
-    instructions = "".join(lines[closing_index + 1:]).strip("\r\n")
-
-    try:
-        data = yaml.load(yaml_text, Loader=_SkillLoader)
-    except yaml.YAMLError as exc:
-        raise ValueError("技能文件的 YAML 头部格式错误") from exc
-
+    data, instructions = split_skill(markdown)
     try:
         header = SkillHeader.model_validate(data)
     except ValidationError as exc:
@@ -75,3 +58,36 @@ def parse_skill(directory: Path) -> ParsedSkill:
         )
     except ValidationError as exc:
         raise ValueError(f"技能正文或字段无效：{exc}") from exc
+
+
+# 本地目录与浏览器上传共用同一套 YAML 分隔和解码规则。
+def split_skill(markdown: str) -> tuple[dict, str]:
+    lines = markdown.splitlines(keepends=True)
+    if not lines or lines[0].rstrip("\r\n") != "---":
+        raise ValueError("技能文件必须以独立的 --- 行开始 YAML 头部")
+
+    # 只取首个独立的结束标记，正文中后续的 Markdown 分隔线原样保留。
+    closing_index = next(
+        (
+            index
+            for index, line in enumerate(lines[1:], start=1)
+            if line.rstrip("\r\n") == "---"
+        ),
+        None,
+    )
+    if closing_index is None:
+        raise ValueError("技能文件缺少 YAML 头部结束标记 ---")
+
+    yaml_text = "".join(lines[1:closing_index])
+    instructions = "".join(lines[closing_index + 1:]).strip("\r\n")
+
+    if len(yaml_text) > 16384:
+        raise ValueError("SKILL.md 的 YAML 头部超过 16,384 字符")
+    try:
+        data = yaml.load(yaml_text, Loader=_SkillLoader)
+    except (yaml.YAMLError, RecursionError, OverflowError, ValueError) as exc:
+        raise ValueError("技能文件的 YAML 头部格式错误") from exc
+
+    if not isinstance(data, dict):
+        raise ValueError("SKILL.md 的 YAML 头部需要 name 和 description")
+    return data, instructions

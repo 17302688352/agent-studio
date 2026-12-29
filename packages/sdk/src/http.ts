@@ -11,14 +11,15 @@ export class ApiError extends Error {
 
 export async function requestJSON<T>(url: string, options: {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
-  body?: object
+  body?: object | Blob
   signal?: AbortSignal
 } = {}): Promise<T> {
+  const file = options.body instanceof Blob ? options.body : undefined
   const response = await fetch(url, {
     method: options.method,
     signal: options.signal,
-    headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
-    body: JSON.stringify(options.body),
+    headers: options.body ? { 'Content-Type': file ? 'application/octet-stream' : 'application/json' } : undefined,
+    body: file ?? JSON.stringify(options.body),
   })
   if (!response.ok) {
     const error = await response.json().catch(() => null)
