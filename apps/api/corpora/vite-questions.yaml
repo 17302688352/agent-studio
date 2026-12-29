@@ -1,0 +1,378 @@
+# versions 是核对依据所用的 Vite 文档版本，仅供评测。每题的 claims 都要满足。
+# any_of 内任选一个完整范围。行号从 1 开始，两端包含。abstain 记录证据不足时的参考答复。
+- id: node-upgrade
+  group: node
+  versions: [6.0.0, 7.0.0]
+  question: "我们 CI 还在用 Node.js 18。请对比 Vite 6 和 7 对它的支持，升级到 7 后 20.x、22.x 各自的最低版本是多少？"
+  claims:
+    - text: "Vite 6 发布时支持 Node.js 18。"
+      any_of:
+        - {doc: vite-6-release, lines: [81, 81]}
+    - text: "Vite 7 不再支持 Node.js 18。20.x 至少要 20.19，22.x 至少要 22.12。"
+      any_of:
+        - {doc: vite-7-migration, lines: [5, 5]}
+        - {doc: vite-7-release, lines: [58, 58]}
+
+- id: node-ci
+  group: node
+  versions: [7.0.0]
+  question: "CI 有 Node.js 20.18、20.19 和 22.11 三个镜像。只按 Vite 7 的 Node 版本要求，能选哪个？"
+  claims:
+    - text: "只有 20.19 达标。20.18 低于 20.19，22.11 低于 22.12。"
+      any_of:
+        - {doc: vite-7-migration, lines: [5, 5]}
+        - {doc: vite-7-release, lines: [58, 58]}
+
+- id: node-old
+  group: node
+  versions: [5.0.0]
+  question: "从 Vite 4 迁到 5，Node.js 16 的构建机要升级吗？18 这个大版本能用吗？"
+  claims:
+    - text: "要升级。Vite 5 已不支持 Node.js 16，发布时支持 18。"
+      any_of:
+        - {doc: vite-5-migration, lines: [5, 5]}
+        - {doc: vite-5-release, lines: [73, 73]}
+
+- id: node-odd
+  group: node
+  versions: [6.0.0]
+  question: "同事说 Vite 6 支持 Node 20，所以 21 肯定也支持。这个判断对吗？"
+  claims:
+    - text: "不对。Vite 6 支持 Node.js 20，但明确取消了对 21 的支持。"
+      any_of:
+        - {doc: vite-6-release, lines: [81, 81]}
+
+- id: node-esm
+  group: node
+  versions: [7.0.0]
+  question: "Vite 7 为什么要提高 Node 版本要求？这跟 CommonJS 调用它的 JS API 有什么关系？"
+  claims:
+    - text: "新范围支持免开关的 require(esm)，让 Vite 7 只发布 ESM 构建时，CommonJS 模块仍能通过 require 使用它的 JS API。"
+      any_of:
+        - {doc: vite-7-release, lines: [60, 60]}
+
+- id: target-upgrade
+  group: target
+  versions: [6.0.0, 7.0.0]
+  question: "从 Vite 6.0 升到 7.0，没配 build.target。前后两个默认目标叫什么？Chrome 和 Safari 的目标版本各是多少？"
+  claims:
+    - text: "Vite 6 默认 modules，目标包括 Chrome 87 和 Safari 14。"
+      any_of:
+        - {doc: vite-6-build, lines: [11, 11]}
+    - text: "Vite 7 默认 baseline-widely-available，目标包括 Chrome 107 和 Safari 16。"
+      any_of:
+        - {doc: vite-7-build, lines: [11, 11]}
+        - {doc: vite-7-release, lines: [66, 71]}
+
+- id: target-firefox
+  group: target
+  versions: [7.0.0]
+  question: "Vite 7.0 的默认浏览器目标里，Firefox 和 Edge 分别从哪个版本提高到了哪个版本？"
+  claims:
+    - text: "Firefox 从 78 提高到 104。"
+      any_of:
+        - {doc: vite-7-migration, lines: [13, 13]}
+        - {doc: vite-7-release, lines: [70, 70]}
+    - text: "Edge 从 88 提高到 107。"
+      any_of:
+        - {doc: vite-7-migration, lines: [12, 12]}
+        - {doc: vite-7-release, lines: [69, 69]}
+
+- id: target-old
+  group: target
+  versions: [5.0.0]
+  question: "在 Vite 5 里不写 build.target 时用什么值？它要求浏览器原生支持哪些模块能力？"
+  claims:
+    - text: "默认 modules，要求原生 ES 模块、动态 import 和 import.meta。"
+      any_of:
+        - {doc: vite-5-build, lines: [9, 9]}
+
+- id: sass-transition
+  group: sass
+  versions: [6.0.0, 7.0.0]
+  question: "有的文档说 Sass 可以回退到 legacy，有的却说已经移除。Vite 6 和 7 各该怎么判断？"
+  claims:
+    - text: "Vite 6 默认 modern，仍能通过 css.preprocessorOptions.sass.api 或 scss.api 选择 legacy。"
+      any_of:
+        - {doc: vite-6-migration, lines: [56, 56]}
+    - text: "Vite 7 已移除 legacy，只支持现代 API，可删除对应 api 选项。"
+      any_of:
+        - {doc: vite-7-migration, lines: [24, 24]}
+
+- id: sass-history
+  group: sass
+  versions: [6.0.0]
+  question: "按 Vite 6 的迁移指南，Sass 现代 API 最早在哪个 Vite 5 小版本得到支持？Vite 5 默认用哪种？"
+  claims:
+    - text: "Vite 5.4 加入现代 API 支持，Vite 5 默认仍用 legacy。"
+      any_of:
+        - {doc: vite-6-migration, lines: [54, 54]}
+
+- id: rollup-major
+  group: rollup
+  versions: [5.0.0]
+  question: "Vite 5 切换到了哪个 Rollup 大版本？"
+  claims:
+    - text: "Rollup 4。"
+      any_of:
+        - {doc: vite-5-release, lines: [83, 83]}
+        - {doc: vite-5-migration, lines: [9, 9]}
+
+- id: rollup-resolve
+  group: rollup
+  versions: [5.0.0]
+  question: "Vite 5 的插件里调用 this.resolve，没传 skipSelf 会怎样？"
+  claims:
+    - text: "skipSelf 默认变为 true。"
+      any_of:
+        - {doc: vite-5-migration, lines: [13, 13]}
+
+- id: worker-factory
+  group: worker
+  versions: [5.0.0]
+  question: "升级到 Vite 5 后，worker.plugins 还能直接传插件数组吗？为什么改变写法？"
+  claims:
+    - text: "改用返回插件数组的函数，让并行构建 worker 时的行为更一致、可预测。"
+      any_of:
+        - {doc: vite-5-migration, lines: [101, 101]}
+
+- id: worker-rephrase
+  group: worker
+  versions: [5.0.0]
+  question: "How should I rewrite the worker plugin array when moving from Vite 4 to 5?"
+  claims:
+    - text: "把数组改为返回插件数组的函数。"
+      any_of:
+        - {doc: vite-5-migration, lines: [101, 101]}
+
+- id: manifest-path
+  group: manifest
+  versions: [5.0.0]
+  question: "Vite 5 的 build.manifest 设为 true，输出目录是 dist，后端该去哪读清单？它映射什么？"
+  claims:
+    - text: "读取 dist/.vite/manifest.json。清单把不含哈希的资源文件名映射到带哈希的文件名。"
+      any_of:
+        - {doc: vite-5-build, lines: [166, 166]}
+
+- id: manifest-move
+  group: manifest
+  versions: [5.0.0]
+  question: "升级到 Vite 5，普通和 SSR 清单默认从输出目录根部移到了哪里？为什么移动？"
+  claims:
+    - text: "两类清单默认移到输出目录下的 .vite 子目录，降低与复制进来的同名公共文件冲突的风险。"
+      any_of:
+        - {doc: vite-5-migration, lines: [131, 133]}
+
+- id: cli-restart
+  group: cli
+  versions: [5.0.0]
+  question: "升级到 Vite 5 后，开发服务器按 r 没反应。重启快捷键该怎么按？"
+  claims:
+    - text: "按 r 后还要按 Enter 才会触发重启。"
+      any_of:
+        - {doc: vite-5-migration, lines: [137, 137]}
+
+- id: cli-https
+  group: cli
+  versions: [5.0.0]
+  question: "Vite 5 项目用了 vite-plugin-mkcert，还要保留 --https 和 server.https、preview.https 的 true 配置吗？"
+  claims:
+    - text: "可以移除这三处设置，插件会在内部配置 HTTPS。"
+      any_of:
+        - {doc: vite-5-migration, lines: [170, 170]}
+
+- id: cjs-config
+  group: cjs
+  versions: [5.0.0]
+  question: "升级 Vite 5 后 require('vite') 出现弃用警告，基础项目的 JS 配置文件怎样转成 ESM？"
+  claims:
+    - text: "Vite 的 CJS Node API 已弃用，应改用 ESM 导入。"
+      any_of:
+        - {doc: vite-5-migration, lines: [20, 20]}
+    - text: "配置文件改写为 ESM 语法，最近的 package.json 声明 type 为 module，或使用 vite.config.mjs。"
+      any_of:
+        - {doc: vite-5-migration, lines: [24, 25]}
+
+- id: manifest-ssr
+  group: manifest
+  versions: [7.0.0]
+  question: "Vite 7 中 manifest 和 ssrManifest 都填 true，相对 outDir 的两个路径分别是什么？"
+  claims:
+    - text: "普通清单为 .vite/manifest.json。"
+      any_of:
+        - {doc: vite-7-build, lines: [196, 196]}
+    - text: "SSR 清单为 .vite/ssr-manifest.json。"
+      any_of:
+        - {doc: vite-7-build, lines: [206, 206]}
+
+- id: json-named
+  group: json
+  versions: [6.0.0]
+  question: "从 Vite 5 切到 6，json.stringify 设为 true 还会自动关闭具名导出吗？我想保持旧行为。"
+  claims:
+    - text: "Vite 5 会关闭具名导出。"
+      any_of:
+        - {doc: vite-6-migration, lines: [34, 34]}
+    - text: "Vite 6 会尊重 json.namedExports，需手动设为 false 才能保持旧行为。"
+      any_of:
+        - {doc: vite-6-migration, lines: [36, 36]}
+
+- id: json-auto
+  group: json
+  versions: [6.0.0]
+  question: "Vite 6 会默认把所有 JSON 都字符串化吗？如何关闭默认行为？"
+  claims:
+    - text: "默认 auto 只处理大型 JSON，设 json.stringify 为 false 即可关闭。"
+      any_of:
+        - {doc: vite-6-migration, lines: [38, 38]}
+
+- id: postcss-ts
+  group: postcss
+  versions: [6.0.0]
+  question: "升到 Vite 6，TypeScript 版 PostCSS 配置还靠 ts-node 加载吗？YAML 配置需要什么？"
+  claims:
+    - text: "TypeScript 配置改用 tsx 或 jiti，YAML 配置需要 yaml。"
+      any_of:
+        - {doc: vite-6-migration, lines: [50, 50]}
+
+- id: resolve-custom
+  group: conditions
+  versions: [6.0.0]
+  question: "升到 Vite 6 之前 resolve.conditions 只写了 ['custom']，客户端配置该怎么改？"
+  claims:
+    - text: "把客户端默认条件也加回来，写成 ['custom', ...defaultClientConditions]。"
+      any_of:
+        - {doc: vite-6-migration, lines: [29, 30]}
+
+- id: lib-name
+  group: lib-css
+  versions: [6.0.0]
+  question: "Vite 6 的库模式下 fileName 是字符串，没设 cssFileName，CSS 会用包名还是 fileName？"
+  claims:
+    - text: "优先使用字符串 fileName，未提供该字符串时回退到 package.json 的 name。"
+      any_of:
+        - {doc: vite-6-build, lines: [172, 172]}
+        - {doc: vite-6-migration, lines: [64, 64]}
+
+- id: lib-style
+  group: lib-css
+  versions: [6.0.0]
+  question: "从 Vite 5 升到 6 后库的样式文件改名了，如何让下游继续使用 style.css？"
+  claims:
+    - text: "将 build.lib.cssFileName 设为 'style'。"
+      any_of:
+        - {doc: vite-6-migration, lines: [78, 78]}
+
+- id: lib-formats
+  group: lib-format
+  versions: [6.0.0]
+  question: "Vite 6 的库模式，单入口和多入口的默认产物格式有什么区别？"
+  claims:
+    - text: "单入口是 es 和 umd，多入口是 es 和 cjs。"
+      any_of:
+        - {doc: vite-6-build, lines: [168, 168]}
+
+- id: source-hidden
+  group: sourcemap
+  versions: [6.0.0]
+  question: "Vite 6 生产包需要独立的 source map，但不想在 JS 产物里暴露引用注释，选 inline 还是 hidden？"
+  claims:
+    - text: "build.sourcemap 选 hidden，会生成独立文件并隐藏产物中的对应注释。"
+      any_of:
+        - {doc: vite-6-build, lines: [142, 142]}
+
+- id: asset-lib
+  group: asset
+  versions: [7.0.0]
+  question: "Vite 7 里把 build.assetsInlineLimit 设成 0，普通应用和库模式都能阻止资源内联吗？"
+  claims:
+    - text: "普通构建可用 0 禁止内联。"
+      any_of:
+        - {doc: vite-7-build, lines: [96, 96]}
+    - text: "设置 build.lib 后这个限制被忽略，资源仍会内联。"
+      any_of:
+        - {doc: vite-7-build, lines: [103, 103]}
+
+- id: css-split
+  group: css-split
+  versions: [7.0.0]
+  question: "Vite 7 的普通构建和 build.lib 模式默认都会拆分 CSS 吗？"
+  claims:
+    - text: "普通构建的 build.cssCodeSplit 默认是 true。"
+      any_of:
+        - {doc: vite-7-build, lines: [106, 109]}
+    - text: "配置 build.lib 时默认是 false。"
+      any_of:
+        - {doc: vite-7-build, lines: [116, 116]}
+
+- id: chunk-warning
+  group: chunk
+  versions: [7.0.0]
+  question: "Vite 7 构建产物的体积告警是看 gzip 以后吗？默认阈值和单位是什么？"
+  claims:
+    - text: "build.chunkSizeWarningLimit 默认 500 kB，比较的是未压缩的 chunk 大小。"
+      any_of:
+        - {doc: vite-7-build, lines: [281, 286]}
+
+- id: chunk-plugin
+  group: vendor
+  versions: [7.0.0]
+  question: "升级到 Vite 7 后还可以用 splitVendorChunkPlugin 吗？需要手动分包怎么办？"
+  claims:
+    - text: "该插件已移除，可以用 build.rollupOptions.output.manualChunks 控制分包。"
+      any_of:
+        - {doc: vite-7-migration, lines: [26, 30]}
+
+- id: vitest-min
+  group: vitest
+  versions: [7.0.0]
+  question: "我们的测试还在跑 Vitest 3.1。按 Vite 7.0 的发布说明，支持从哪个 Vitest 版本开始？"
+  claims:
+    - text: "从 Vitest 3.2 开始支持，3.1 低于该版本。"
+      any_of:
+        - {doc: vite-7-release, lines: [77, 77]}
+
+- id: upgrade-order
+  group: migration
+  versions: [7.0.0]
+  question: "从 Vite 5 直接升到 7，看完从 6 迁移的页面就够了吗？"
+  claims:
+    - text: "应先阅读 Vite 6 文档中从 v5 迁移的指南，再处理 Vite 7 的迁移变更。"
+      any_of:
+        - {doc: vite-7-migration, lines: [56, 58]}
+
+- id: node-next
+  group: node
+  versions: [8.0.0]
+  question: "Vite 8.0 的发布说明里，Node.js 22 这条线最低需要哪个补丁版本？"
+  abstain: "语料只有 Vite 5、6、7 的资料，缺少 8.0 的发布说明，不能沿用 7 的要求。"
+
+- id: plugin-vue
+  group: vue
+  versions: [7.0.0]
+  question: "Vite 7.0 要求 @vitejs/plugin-vue 的最低精确版本是多少？"
+  abstain: "现有 Vite 7 资料没有给出该插件的最低精确版本，需要补充插件兼容性声明。"
+
+- id: json-cutoff
+  group: json
+  versions: [6.0.0]
+  question: "Vite 6 里 json.stringify 的 auto 以多少字节作为大型 JSON 的精确分界？"
+  abstain: "迁移指南只描述大型 JSON，没有给出精确字节数。需要补充该版本实现或配置说明，不能套用资源内联阈值。"
+
+- id: node-internal
+  group: node
+  versions: [7.0.0]
+  question: "我们公司的生产流水线升级 Vite 7 后实际用了哪个 Node.js 镜像标签？"
+  abstain: "官方文档只能说明版本要求，缺少项目的流水线配置或构建日志，无法确定实际镜像。"
+
+- id: pnpm-ci
+  group: pnpm
+  versions: [6.0.0]
+  question: "请给出 Vite 6 发布说明规定的 pnpm 最低版本号，用于 CI 校验。"
+  abstain: "当前公告没有给出 pnpm 的最低版本号，不能从 Node.js 要求或安装命令推断。"
+
+- id: sentry-upload
+  group: sourcemap
+  versions: [6.0.0]
+  question: "Vite 6 项目想把 hidden source map 上传到 Sentry，官方资料里给的完整上传命令是什么？"
+  abstain: "已有资料说明了 source map 的生成方式，没有 Sentry 的上传命令，需要补充对应集成文档。"
