@@ -55,3 +55,14 @@ class SkillVersionPolicy(Base):
     )
     required_tools: Mapped[list[str]] = mapped_column(JSONB)
     optional_tools: Mapped[list[str]] = mapped_column(JSONB)
+
+
+# 每个技能名只有一份工作副本。重新创建会得到新 UUID，旧标签页不能修改新草稿。
+class SkillDraft(Base):
+    __tablename__ = "skill_drafts"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=text("gen_random_uuid()"))
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    revision: Mapped[int] = mapped_column(server_default=text("1"))
+    content: Mapped[dict] = mapped_column(JSONB)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

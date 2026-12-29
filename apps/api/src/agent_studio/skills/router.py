@@ -11,7 +11,13 @@ from agent_studio.mcp.bindings import MCPBindingError, read_bindings, validate_s
 from agent_studio.mcp.router import local_management
 from agent_studio.mcp.schemas import MCPBinding
 from agent_studio.tools import get_available_tools
+from agent_studio.skills import drafts
 from agent_studio.skills.schemas import (
+    SkillDraftCreate,
+    SkillDraftRead,
+    SkillDraftRevision,
+    SkillDraftSummary,
+    SkillDraftUpdate,
     SkillDependencyCheck,
     SkillError,
     SkillVersionDetail,
@@ -35,6 +41,65 @@ router = APIRouter(
     prefix="/api/skills",
     tags=["Skills"],
 )
+
+
+def require_editor(request: Request) -> None:
+    if not local_management(request):
+        raise HTTPException(403, "仅允许本机管理技能草稿")
+
+
+editor = APIRouter(
+    prefix="/drafts", dependencies=[Depends(require_editor)],
+    responses={403: {"model": SkillError}, 409: {"model": SkillError}},
+)
+
+
+@editor.get("", summary="列出未发布的技能草稿")
+async def list_drafts(session: AsyncSession = Depends(get_session)) -> list[SkillDraftSummary]:
+    return await drafts.list_drafts(session)
+
+
+@editor.get("/{draft_id}", summary="继续编辑技能草稿", responses={404: {"model": SkillError}})
+async def read_draft(draft_id: UUID, session: AsyncSession = Depends(get_session)) -> SkillDraftRead:
+    result = await drafts.read_draft(session, draft_id)
+    if result is None:
+        raise HTTPException(404, "草稿不存在或已发布")
+    return result
+
+
+@editor.post("", status_code=201, summary="新建技能草稿")
+async def create_draft(body: SkillDraftCreate, session: AsyncSession = Depends(get_session)) -> SkillDraftRead:
+    try:
+        return await drafts.create_draft(session, body)
+    except SkillVersionConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@editor.put("/{draft_id}", summary="按修订号保存技能草稿")
+async def update_draft(
+    draft_id: UUID, body: SkillDraftUpdate, session: AsyncSession = Depends(get_session),
+) -> SkillDraftRead:
+    try:
+        return await drafts.update_draft(session, draft_id, body)
+    except SkillVersionConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@editor.post("/{draft_id}/publish", status_code=201, summary="发布指定草稿修订")
+async def publish_draft(
+    draft_id: UUID, body: SkillDraftRevision, session: AsyncSession = Depends(get_session),
+) -> SkillVersionDetail:
+    try:
+        return await drafts.publish_draft(session, draft_id, body.revision)
+    except SkillVersionConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except ValueError as exc:
+        raise RequestValidationError(
+            [{"type": "value_error", "loc": ("body", "content"), "msg": str(exc)}]
+        ) from exc
+
+
+router.include_router(editor)
 
 
 @router.get(

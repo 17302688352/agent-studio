@@ -31,7 +31,7 @@ class SkillPackageImportError(Exception):
 
 
 # 预览时合并不可变的版本内容与当前启用状态，停用后仍可查看原文。
-def _version_detail(version: SkillVersion, enabled: bool) -> SkillVersionDetail:
+def _version_detail(version: SkillVersion, policy: SkillVersionPolicy) -> SkillVersionDetail:
     return SkillVersionDetail(
         id=version.id,
         name=version.name,
@@ -40,7 +40,9 @@ def _version_detail(version: SkillVersion, enabled: bool) -> SkillVersionDetail:
         instructions=version.instructions,
         resources=version.resources,
         created_at=version.created_at,
-        enabled=enabled,
+        enabled=policy.enabled,
+        required_tools=policy.required_tools,
+        optional_tools=policy.optional_tools,
     )
 
 
@@ -53,37 +55,45 @@ async def create_skill_version(
     optional_tools: list[str],
 ) -> SkillVersionDetail:
     async with session.begin():
-        # 联合唯一约束裁决并发导入，冲突时不覆盖旧快照，也不会返回新行。
-        stmt = (
-            insert(SkillVersion)
-            .values(
-                name=package.name,
-                version=package.metadata.version,
-                description=package.description,
-                instructions=package.instructions,
-                resources=package.resources,
-            )
-            .on_conflict_do_nothing(constraint="uq_skill_versions_name_version")
-            .returning(SkillVersion)
+        return await insert_version(session, package, required_tools, optional_tools)
+
+
+# 事务由导入或发布入口持有，让版本、策略和草稿状态一起提交。
+async def insert_version(
+    session: AsyncSession, package: SkillPackage,
+    required_tools: list[str], optional_tools: list[str],
+) -> SkillVersionDetail:
+    # 联合唯一约束裁决并发导入，冲突时不覆盖旧快照，也不会返回新行。
+    stmt = (
+        insert(SkillVersion)
+        .values(
+            name=package.name,
+            version=package.metadata.version,
+            description=package.description,
+            instructions=package.instructions,
+            resources=package.resources,
+        )
+        .on_conflict_do_nothing(constraint="uq_skill_versions_name_version")
+        .returning(SkillVersion)
+    )
+
+    result = await session.execute(stmt)
+    skill_version = result.scalar_one_or_none()
+
+    if skill_version is None:
+        raise SkillVersionConflictError(
+            f"技能 {package.name} 的版本 {package.metadata.version} 已存在"
         )
 
-        result = await session.execute(stmt)
-        skill_version = result.scalar_one_or_none()
-
-        if skill_version is None:
-            raise SkillVersionConflictError(
-                f"技能 {package.name} 的版本 {package.metadata.version} 已存在"
-            )
-
-        policy = SkillVersionPolicy(
-            version_id=skill_version.id,
-            required_tools=required_tools,
-            optional_tools=optional_tools,
-        )
-        session.add(policy)
-        # PostgreSQL 通过 RETURNING 带回默认启用状态，无需提交后再查两次。
-        await session.flush()
-        return _version_detail(skill_version, policy.enabled)
+    policy = SkillVersionPolicy(
+        version_id=skill_version.id,
+        required_tools=required_tools,
+        optional_tools=optional_tools,
+    )
+    session.add(policy)
+    # PostgreSQL 通过 RETURNING 带回默认启用状态，无需提交后再查两次。
+    await session.flush()
+    return _version_detail(skill_version, policy)
 
 
 # 按名称和精确版本读取快照，找不到时不回退到其他版本。
@@ -160,7 +170,7 @@ async def get_skill_version_by_id(
 ) -> SkillVersionDetail | None:
     async with session.begin():
         stmt = (
-            select(SkillVersion, SkillVersionPolicy.enabled)
+            select(SkillVersion, SkillVersionPolicy)
             .join(
                 SkillVersionPolicy,
                 SkillVersionPolicy.version_id == SkillVersion.id,
@@ -172,8 +182,8 @@ async def get_skill_version_by_id(
         if row is None:
             return None
 
-        skill_version, enabled = row
-        return _version_detail(skill_version, enabled)
+        skill_version, policy = row
+        return _version_detail(skill_version, policy)
 
 
 # 在事务外读取、校验本地技能包，避免文件 I/O 占用数据库连接。

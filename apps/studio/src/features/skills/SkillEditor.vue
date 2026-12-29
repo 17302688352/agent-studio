@@ -1,0 +1,161 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue'
+import { ArrowLeft, BookOpen, Check, FileText, Link2, Plus, X } from '@lucide/vue'
+import { Button as TButton } from 'tdesign-vue-next'
+import { followSkillLink, markdown } from './skillMarkdown'
+import Modal from '../../components/Modal.vue'
+import SkillMark from './SkillMark.vue'
+import { useSkillEditor } from './useSkillEditor'
+
+const { name, content, required, optional, draft, fromVersion, dirty, loading, failed, busy, error,
+  confirming, savedTime, load, submit } = useSkillEditor()
+const file = ref('')
+const preview = ref(false)
+const adding = ref(false)
+const path = ref('')
+const pathError = ref('')
+const remove = ref('')
+const textarea = ref<HTMLTextAreaElement>()
+const files = computed(() => Object.keys(content.value.resources))
+const body = computed({
+  get: () => file.value ? content.value.resources[file.value] ?? '' : content.value.instructions,
+  set: text => {
+    if (file.value) content.value.resources[file.value] = text
+    else content.value.instructions = text
+  },
+})
+const rendered = computed(() => markdown.render(body.value))
+watch(loading, () => { file.value = ''; preview.value = false })
+
+function addFile() {
+  const raw = path.value.trim().replace(/^references\//, '')
+  const key = 'references/' + raw + (/\.md$/i.test(raw) ? '' : '.md')
+  if (!raw || /[\\:*?"<>|()\s]/.test(raw) || raw.split('/').some(p => !p || p === '.' || p === '..')) {
+    pathError.value = '使用相对文件名，例如 guide/checklist.md，不含空格或括号。'
+    return
+  }
+  if (files.value.includes(key)) {
+    pathError.value = '已存在同名资料。'
+    return
+  }
+  content.value.resources[key] = ''
+  file.value = key
+  adding.value = preview.value = false
+  nextTick(() => textarea.value?.focus())
+}
+
+function deleteFile() {
+  delete content.value.resources[remove.value]
+  if (file.value === remove.value) file.value = ''
+  remove.value = ''
+}
+
+// 从资料面板插入引用时回到指令，已有链接不重复添加。
+function reference(key: string) {
+  const text = content.value.instructions
+  if (!text.includes('](' + key + ')')) {
+    content.value.instructions = text + (text ? '\n\n' : '') + '[' + key.slice(11, -3) + '](' + key + ')'
+  }
+  file.value = ''
+  preview.value = false
+  nextTick(() => {
+    const el = textarea.value
+    el?.focus()
+    if (el) el.setSelectionRange(el.value.length, el.value.length)
+  })
+}
+
+function follow(event: MouseEvent) {
+  followSkillLink(event, files.value, key => {
+    if (key) file.value = key
+    else error.value = '引用资料不存在，请先添加对应文件。'
+  })
+}
+</script>
+
+<template>
+  <main class="author">
+    <header>
+      <RouterLink class="return" :to="{ name: 'skills' }"><ArrowLeft />技能库</RouterLink>
+      <span class="status push" role="status">
+        <template v-if="busy">正在提交…</template>
+        <template v-else-if="dirty">未保存</template>
+        <template v-else-if="draft"><Check />已保存 {{ savedTime }}</template>
+        <template v-else-if="fromVersion">基于 v{{ fromVersion }}</template>
+      </span>
+      <TButton theme="default" :disabled="busy || loading || failed || (!!draft && !dirty)" @click="submit()">保存草稿</TButton>
+      <TButton :disabled="busy || loading || failed || !name.trim()" @click="confirming = true">发布版本</TButton>
+    </header>
+    <p v-if="error" class="problem-text warning" role="alert">{{ error }}<button aria-label="关闭提示" @click="error = ''"><X /></button></p>
+    <div v-if="loading || failed" class="state">
+      {{ failed ? '找不到此草稿或版本，请刷新技能库。' : '读取中…' }}
+      <button v-if="failed" class="inline-link" @click="load">重新加载</button>
+    </div>
+    <fieldset v-else :disabled="busy">
+      <section class="writing">
+        <div class="identity">
+          <SkillMark :name="name || 'new-skill'" />
+          <input v-model="name" aria-label="技能名称" :readonly="!!draft || !!fromVersion" maxlength="64"
+            spellcheck="false" placeholder="技能名称" />
+        </div>
+        <p v-if="!draft && !fromVersion" class="hint">使用小写英文、数字和短横线，例如 gitlab-brief。首次保存后名称固定。</p>
+        <textarea v-model="content.description" rows="2" class="description" maxlength="1024" aria-label="技能描述"
+          placeholder="描述这个技能的用途和触发时机，帮助模型判断何时使用。" />
+        <div class="bar">
+          <button v-if="file" class="icon-button" title="回到执行指令" aria-label="回到执行指令" @click="file = ''"><ArrowLeft /></button>
+          <BookOpen v-else /><strong>{{ file || '执行指令' }}</strong>
+          <div class="switch push">
+            <button :aria-pressed="!preview" @click="preview = false">编辑</button>
+            <button :aria-pressed="preview" @click="preview = true">预览</button>
+          </div>
+        </div>
+        <article v-if="preview && body" :key="file" class="reader" @click="follow" v-html="rendered"></article>
+        <p v-else-if="preview" class="empty">还没有可预览的内容</p>
+        <textarea v-else :key="'edit' + file" ref="textarea" v-model="body" class="paper" spellcheck="false"
+          :maxlength="file ? 100000 : 200000" :aria-label="file ? '资料正文' : '执行指令'"
+          :placeholder="file ? '在这里编写引用资料…' : '写下工作步骤、工具使用规则和预期输出…'" />
+        <div class="foot"><span>Markdown</span><span>{{ body.length }} 字符</span></div>
+      </section>
+      <aside>
+        <label class="version">发布版本号<input v-model="content.version" aria-label="版本号" placeholder="1.0.0" maxlength="32" /></label>
+        <section>
+          <div class="group">引用资料 <small>{{ files.length }}</small>
+            <button class="icon-button push" aria-label="添加引用资料" title="添加引用资料" @click="adding = true; path = pathError = ''"><Plus /></button>
+          </div>
+          <p v-if="!files.length">添加 Markdown 文件，供模型按需读取。</p>
+          <div v-for="key in files" :key="key" class="asset" :class="{ active: key === file }">
+            <button class="filename" :title="key" @click="file = key"><FileText /><span>{{ key.slice(11) }}</span></button>
+            <button class="icon-button" title="插入到执行指令" aria-label="插入到执行指令" @click="reference(key)"><Link2 /></button>
+            <button class="icon-button" title="移除资料" aria-label="移除资料" @click="remove = key"><X /></button>
+          </div>
+        </section>
+        <section class="tools-config">
+          <div class="group">工具依赖</div>
+          <p>填写本地工具名或 MCP 技能映射名，多个用逗号分隔。授权由智能体单独管理。</p>
+          <label>必需工具<input v-model="required" placeholder="如 list_branches" spellcheck="false" /></label>
+          <label>可选工具<input v-model="optional" placeholder="如 list_commits" spellcheck="false" /></label>
+        </section>
+      </aside>
+    </fieldset>
+    <Modal v-if="adding" title="添加引用资料" @close="adding = false">
+      <form @submit.prevent="addFile">
+        <label>文件名<input v-model="path" autofocus placeholder="checklist.md" maxlength="180" /></label>
+        <p class="note">文件保存在 references/ 下，可用链接按钮将引用插入执行指令。</p>
+        <p v-if="pathError" class="problem-text" role="alert">{{ pathError }}</p>
+        <footer><TButton theme="default" @click="adding = false">取消</TButton><TButton type="submit">添加</TButton></footer>
+      </form>
+    </Modal>
+    <Modal v-if="remove" title="移除引用资料？" @close="remove = ''">
+      <p class="note">{{ remove }} 将从草稿移除。请同步修改正文中用到它的链接。</p>
+      <footer><TButton theme="default" @click="remove = ''">取消</TButton><TButton theme="danger" @click="deleteFile">移除</TButton></footer>
+    </Modal>
+    <Modal v-if="confirming" title="发布技能版本？" @close="confirming = false">
+      <strong class="target">{{ name }} · v{{ content.version }}</strong>
+      <p class="note">{{ dirty || !draft ? '将先保存当前编辑。' : '' }}发布后内容固定，已有智能体仍使用原版本。</p>
+      <footer><TButton theme="default" @click="confirming = false">取消</TButton><TButton @click="submit(true)">确认发布</TButton></footer>
+    </Modal>
+  </main>
+</template>
+
+<style scoped src="./library.css"></style>
+<style scoped src="./author.css"></style>

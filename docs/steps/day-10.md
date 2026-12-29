@@ -299,7 +299,7 @@ ToolRegistry.execute 会把正常返回的映射包装成成功结果。预期�
 
 <a id="skill-management"></a>
 
-## 10.6 · 技能管理补项（P0，待实现）
+## 10.6 · 技能管理补项（P0，A 已验收）
 
 用户可以在技能库里从空白、外部包或已有版本开始，修改正文和资料，保存后离开，下次回来继续。发布、恢复草稿和切换 Agent 使用的版本是三个独立操作。
 
@@ -311,13 +311,39 @@ ToolRegistry.execute 会把正常返回的映射包装成成功结果。预期�
 | B 外部导入 | 2～3 小时 | 文件只是一种草稿来源。先校验预览，再由用户确认导入，复用 A 的编辑和发布流程 | 单文件和 ZIP 均可编辑，损坏包和非法路径不能破坏已有数据，上传不会自动运行或授权 |
 | C 历史和回退 | 3～4 小时 | 从已发布版本恢复内容只更新草稿。把指定 Agent 换回旧版本只更新选中绑定 | 两个 Agent 可以同时使用不同版本。对比正文、资源、依赖，验证回退前后新会话及进行中 Turn 的隔离 |
 
-**设计顺序**　先让草稿和发布快照各有明确的写入路径，上传就能沿用相同的校验与发布逻辑。最后用两份已发布快照验证版本切换。建议 1～2 个全职学习日，每个阶段验收后确认再继续。此处仅为规划。
+**设计顺序**　先让草稿和发布快照各有明确的写入路径，上传就能沿用相同的校验与发布逻辑。最后用两份已发布快照验证版本切换。建议 1～2 个全职学习日，每个阶段验收后确认再继续。B、C 待实现。
+
+<a id="skill-authoring"></a>
 
 ### 10.6-A · 在线编辑、保存与发布
 
 - 沿用现有技能库、解析器、资源校验、版本表和固定 UUID 绑定。按技能归集历史版本，新增持久化草稿与 revision，旧版本和 Agent 绑定原地保留。数据迁移先核对已有版本与策略，再生成 OpenAPI 和 SDK 类型。
 - 在 Studio 新建或从已发布版本创建草稿。支持编辑描述、指令、版本、工具依赖及引用资料，提供 Markdown 预览、未保存提示、显式保存、失败保留输入和并发冲突处理。服务端保存后刷新、重新登录或重启 API 仍能继续编辑。
 - 发布前完整校验元数据、资源引用和依赖。新版本与策略在同一事务落库，重复版本拒绝覆盖。已有 Agent 的预加载设置和版本保持不变。继续支持原服务端目录导入和旧版本预览。
+
+#### 10.6-A 实测记录
+
+**一句话**　先把未写完的内容存为独立工作副本，发布时再生成可绑定的固定版本，让编辑、发布和已有智能体的执行互不干扰。
+
+**一次实际操作的顺序**
+
+1. 从技能库进入[编辑器](../../apps/studio/src/features/skills/SkillEditor.vue)。新建从空白开始，编辑新版会读取已发布版本的指令、引用资料和两组工具声明。已存在同名草稿时入口变成继续编辑。未保存编辑留在当前页，离开前提示，支持 Ctrl / Cmd + S。
+2. [编辑状态](../../apps/studio/src/features/skills/useSkillEditor.ts)通过 [SDK](../../packages/sdk/src/skills.ts) 首次 POST /api/skills/drafts，得到草稿 UUID、revision 1 和保存时间。每个技能名只有一份草稿，名称首次保存后固定。刷新以地址中的 UUID 读取数据库内容。列表只读摘要，草稿不会出现在 Agent 可绑定列表。
+3. 后续 PUT /api/skills/drafts/{id} 带上 revision。数据库在同一条 UPDATE 里匹配 ID 和修订号并递增，旧编辑器收到 409 并保留输入。新一轮同名草稿使用新 UUID，即使重新从 r1 起步也不会被旧页面写错。
+4. 确认发布时如有修改，先单独保存，再 POST /api/skills/drafts/{id}/publish，仅传已保存的 revision。[发布服务](../../apps/api/src/agent_studio/skills/drafts.py)用 DELETE ... WHERE id = ... AND revision = ... RETURNING 取得该修订的正文，并在同一事务内校验技能包、资料路径、正文引用及工具依赖。复用[版本写入](../../apps/api/src/agent_studio/skills/service.py)，版本与策略全部成功才提交。任一失败都会回滚这次 DELETE，先前的保存仍有效。此事务不访问模型、磁盘或 MCP 服务。
+5. 发布后打开新版本详情，Agent 仍绑定原 version_id。绑定时根据 Agent 的已授权工具检查依赖。运行时先合并 Agent 草稿与独立的 MCP 授权表，再按版本 UUID 过滤目录，激活后按需读取正文与资料。工具声明本身不产生授权。
+
+**数据库与契约**　[迁移 a3d59f13977e](../../apps/api/migrations/versions/a3d59f13977e_create_skill_drafts.py) 只新增 skill_drafts。应用角色有 SELECT 和 DELETE，可插入 name、content，仅能更新 content、revision、updated_at。根目录运行 `uv run --directory apps/api --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio_migrations upgrade head`，隔离库依次执行 downgrade -1、upgrade head、check，开发库 agent_studio 只执行 upgrade head 和 check。两个库均无模型漂移。运行 `pnpm api:generate`、`pnpm api:check`、`pnpm typecheck`、`pnpm build` 和 `git diff --check` 通过。
+
+**真实验收**
+
+- 本机原进程 8200 热重载后健康检查超时。使用独立 Uvicorn 8216、Studio 5186 和 PostgreSQL agent_studio_migrations 完成验收。临时代理最初改写 Host 导致写请求 403，页面保留输入。临时代理改为保留同源 Host 后通过。正式本机来源限制未改动。
+- 实际并发 HTTP 请求同时新建得到 201/409，同修订保存 200/409，发布 201/409。空描述、缺少 references/a.md、必需与可选重复均为 422。旧修订和重复版本均为 409，逐次读取确认草稿仍在。成功发布后原草稿 404。
+- 浏览器新建 gitlab-branch-brief，保存空正文并刷新，续写指令及 references/report.md，插入链接并预览。从技能库重新打开草稿，发布 v1.0.0。用隔离库内真实 GitLab 工具定义及 list_branches 映射绑定临时 Agent。首次绑定因隔离库缺少策略表 FOR SHARE 所需的 UPDATE 列权限失败，核对 Agent 仍为 r2。对齐开发库已有的 UPDATE(enabled) 权限后直接重试成功，Agent 为 r3。
+- 编辑新版，故意重用 1.0.0，手机宽度下确认冲突提示和草稿保留。改为 2.0.0，加入可选 list_commits，成功发布。重新打开 Agent、查库并通过 get_agent_draft → load_access → load_skill_catalog → read_skill → read_skill_resource 验证，仍使用原 v1 和对应 report.md。缺少必需工具时目录为空。另测仅草稿筛选、桌面双栏和资料预览。未向方舟或远程 GitLab 发送请求，模型用量为零。隔离记录与临时授权已清理，开发库原有两份版本保持不变。
+- 本阶段复用已发布版本模型，尚未增加上传、历史比较、定向回退和多用户身份系统。草稿为共享工作副本。当前产品的同名版本唯一性由数据库约束保证，版本号不要求单调增加。
+
+**面试追问**　为什么发布要分两次提交？保存允许不完整内容，发布要求完整且可执行。若合成一次事务，发布失败也会撤销刚才的编辑。为什么不让 Agent 自动追最新？每个版本的工具依赖和指令可能不同，固定 UUID 便于复现、分批切换和回退。为什么版本表还要有唯一约束？草稿并发控制只协调同一份工作副本，原服务端导入入口也可能发布同名同版本。
 
 ### 10.6-B · 浏览器上传外部 Skill
 

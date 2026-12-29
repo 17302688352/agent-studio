@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Button as TButton } from 'tdesign-vue-next'
 import { ArrowLeft, BookOpen, Check, ChevronDown, ChevronRight, Copy, FileCode2, Files, ListFilter, Plus, RefreshCw, Search } from '@lucide/vue'
-import MarkdownIt from 'markdown-it'
-import { getSkill, setSkillEnabled, type Skill, type SkillDetail } from '@agent-studio/sdk/skills'
+import { followSkillLink, markdown } from './skillMarkdown'
+import { getSkill, listSkillDrafts, setSkillEnabled, type Skill, type SkillDetail, type SkillDraftSummary } from '@agent-studio/sdk/skills'
 import Modal from '../../components/Modal.vue'
 import { useCopy } from '../editor/useCopy'
 import ImportSkill from './ImportSkill.vue'
@@ -16,7 +16,26 @@ const router = useRouter()
 const { copy, feedback } = useCopy()
 const { items, matches, loading, failed, query, load } = useSkills()
 const status = ref('all')
-const filtered = computed(() => matches.value.filter(v => status.value === 'all' || v.enabled === (status.value === 'active')))
+const drafts = ref<SkillDraftSummary[]>([])
+const draftError = ref(false)
+const visibleDrafts = computed(() => ['all', 'draft'].includes(status.value)
+  ? drafts.value.filter(d => d.name.includes(query.value.trim().toLowerCase())) : [])
+const existing = computed(() => drafts.value.find(d => d.name === detail.value?.name))
+
+async function loadDrafts() {
+  try {
+    drafts.value = await listSkillDrafts()
+    draftError.value = false
+  } catch {
+    draftError.value = true
+  }
+}
+onMounted(loadDrafts)
+
+function edit(draft?: SkillDraftSummary, from?: string) {
+  void router.push({ name: 'skill-editor', query: draft ? { draft: draft.id } : { from } })
+}
+const filtered = computed(() => matches.value.filter(v => status.value === 'all' || (status.value !== 'draft' && v.enabled === (status.value === 'active'))))
 const selected = computed(() => filtered.value.find(v => v.id === route.query.version) ?? filtered.value[0])
 const detail = ref<SkillDetail>()
 const importing = ref(false)
@@ -31,9 +50,7 @@ const mobileDetail = ref(!!route.query.version)
 const documentPane = ref<HTMLElement>()
 const files = computed(() => Object.keys(detail.value?.resources ?? {}))
 const contents = computed(() => (file.value ? detail.value?.resources[file.value] : detail.value?.instructions) ?? '')
-const md = new MarkdownIt({ html: false }).disable('image')
-md.validateLink = href => /^https?:\/\//i.test(href) || href.startsWith('references/')
-const rendered = computed(() => md.render(contents.value))
+const rendered = computed(() => markdown.render(contents.value))
 const date = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'short', day: 'numeric' })
 
 // 窄屏的标题和正文共同滚动，从正文链接进入资料时回到顶部。
@@ -89,43 +106,44 @@ async function toggle() {
 
 // Markdown 内的本地链接只允许切换到当前快照中的资源。
 function follow(event: MouseEvent) {
-  const link = (event.target as Element).closest('a')
-  if (!link) return
-  const href = link.getAttribute('href') ?? ''
-  event.preventDefault()
-  if (/^https?:\/\//i.test(href)) window.open(href, '_blank', 'noopener,noreferrer')
-  else {
-    const key = files.value.find(k => md.normalizeLink(k) === href)
+  followSkillLink(event, files.value, key => {
     if (key) file.value = key
-  }
+  })
 }
 </script>
 
 <template>
   <main class="page library" :class="{ inspecting: mobileDetail && selected }">
     <header class="page-title">
-      <h1>技能</h1><span class="total">{{ items.length }}</span>
-      <button class="push icon-button" title="刷新" aria-label="刷新技能" :disabled="loading" @click="load"><RefreshCw /></button>
-      <TButton @click="importing = true"><Plus />导入技能</TButton>
+      <h1>技能</h1><span class="total">{{ items.length + drafts.length }}</span>
+      <button class="push icon-button" title="刷新" aria-label="刷新技能" :disabled="loading" @click="load(); loadDrafts()"><RefreshCw /></button>
+      <TButton theme="default" @click="importing = true">导入技能</TButton>
+      <TButton @click="edit()"><Plus />新建技能</TButton>
     </header>
+    <p v-if="draftError" class="problem-text">草稿读取失败。<button class="inline-link" @click="loadDrafts">重试</button></p>
     <div v-if="failed" class="state" role="alert">加载技能失败<button class="inline-link" @click="load">重新加载</button></div>
-    <div v-else-if="!items.length" class="state"><BookOpen />{{ loading ? '正在读取技能…' : '还没有技能，导入一个技能包开始使用。' }}</div>
+    <div v-else-if="!items.length && !drafts.length" class="state"><BookOpen />{{ loading ? '正在读取技能…' : '还没有技能，创建或导入你的第一个技能。' }}</div>
     <div v-else class="browser">
       <section class="catalog" aria-label="技能版本">
         <div class="searchbar">
           <label><Search /><input v-model="query" type="search" placeholder="搜索技能或版本" aria-label="搜索技能或版本" /></label>
           <label class="filter" :class="{ active: status !== 'all' }" title="筛选状态"><ListFilter />
-            <select v-model="status" aria-label="筛选状态"><option value="all">全部状态</option><option value="active">仅已启用</option><option value="inactive">仅已停用</option></select>
+            <select v-model="status" aria-label="筛选状态"><option value="all">全部状态</option><option value="draft">仅草稿</option><option value="active">仅已启用</option><option value="inactive">仅已停用</option></select>
           </label>
         </div>
         <div class="list">
+          <button v-for="d in visibleDrafts" :key="d.id" class="entry" @click="edit(d)">
+            <SkillMark :name="d.name" />
+            <span><strong>{{ d.name }}</strong><small><b>草稿</b>{{ date.format(new Date(d.updated_at)) }} 编辑</small></span>
+            <ChevronRight class="push" />
+          </button>
           <button v-for="v in filtered" :key="v.id" class="entry" :aria-pressed="v.id === selected?.id" @click="select(v.id)">
             <SkillMark :name="v.name" />
             <span><strong>{{ v.name }}</strong><span class="excerpt">{{ v.description }}</span>
               <small>v{{ v.version }} <i :class="{ live: v.enabled }" />{{ v.enabled ? '已启用' : '已停用' }}</small>
             </span><ChevronRight class="drill" />
           </button>
-          <div v-if="!filtered.length" class="state">没有匹配的技能<button class="inline-link" @click="query = ''; status = 'all'">清除筛选</button></div>
+          <div v-if="!filtered.length && !visibleDrafts.length" class="state">没有匹配的技能<button class="inline-link" @click="query = ''; status = 'all'">清除筛选</button></div>
         </div>
       </section>
       <section v-if="selected" ref="documentPane" class="document" aria-label="版本详情">
@@ -133,12 +151,17 @@ function follow(event: MouseEvent) {
         <div v-if="error" class="state" role="alert">{{ error }}<button class="inline-link" @click="retry++">重试</button></div>
         <template v-else-if="detail">
           <div class="meta">
-            <span>v{{ detail.version }}</span><span>{{ date.format(new Date(detail.created_at)) }} 导入</span>
+            <span>v{{ detail.version }}</span><span>{{ date.format(new Date(detail.created_at)) }}</span>
             <button role="switch" class="enable" :aria-checked="detail.enabled" aria-label="启用当前版本"
               @click="confirming = selected; toggleError = ''">{{ detail.enabled ? '已启用' : '已停用' }}<i /></button>
+            <button class="revise" @click="edit(existing, detail.id)">{{ existing ? '继续编辑' : '编辑新版' }}</button>
           </div>
           <h2>{{ detail.name }}</h2>
           <p class="intro">{{ detail.description }}</p>
+          <div v-if="detail.required_tools.length || detail.optional_tools.length" class="dependencies">
+            <span v-if="detail.required_tools.length">必需 · {{ detail.required_tools.join('、') }}</span>
+            <span v-if="detail.optional_tools.length">可选 · {{ detail.optional_tools.join('、') }}</span>
+          </div>
           <div class="tools">
             <button :aria-pressed="!file" @click="file = ''"><BookOpen />执行指令</button>
             <button :aria-pressed="!!file" :disabled="!files.length" @click="file = files[0] ?? ''"><Files />引用资料 <small>{{ files.length }}</small></button>
@@ -154,6 +177,9 @@ function follow(event: MouseEvent) {
         </template>
         <div v-else class="state" role="status">读取版本中…</div>
       </section>
+      <section v-else-if="visibleDrafts.length" class="document draft-state">
+        <BookOpen />选择草稿继续编辑，发布后即可绑定智能体。
+      </section>
     </div>
     <ImportSkill v-if="importing" @close="importing = false" @imported="imported" />
     <Modal v-if="confirming" :title="confirming.enabled ? '停用这个版本？' : '启用这个版本？'" :busy="saving" @close="confirming = undefined">
@@ -167,3 +193,14 @@ function follow(event: MouseEvent) {
 </template>
 
 <style scoped src="./library.css"></style>
+<style scoped>
+.draft-state { align-items: center; padding-top: 15vh; color: var(--muted); gap: 12px }
+.entry b { color: #98621b; font-weight: 500; margin-right: 5px }
+.entry .push { align-self: center; color: var(--muted) }
+.revise { background: var(--hover); padding: 7px 10px; border-radius: 9px; color: var(--ink); font-weight: 550 }
+.dependencies { display: flex; gap: 5px 20px; flex-wrap: wrap; font-size: 12px; color: var(--secondary); margin-bottom: 12px; overflow-wrap: anywhere }
+@media(max-width: 490px) {
+  .total, .meta span:nth-child(2) { display: none }
+  .page-title .t-button { padding-inline: 10px }
+}
+</style>

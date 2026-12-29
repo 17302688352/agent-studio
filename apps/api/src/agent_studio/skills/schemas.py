@@ -58,6 +58,8 @@ class SkillVersionSummary(BaseModel):
 
 
 class SkillVersionDetail(SkillVersionSummary):
+    required_tools: list[str]
+    optional_tools: list[str]
     instructions: str
     resources: dict[str, str]
 
@@ -145,3 +147,48 @@ class ReadSkillResourceArgs(ReadSkillArgs):
         pattern=r"^references/[^\x00]+$",
         description="技能正文引用的资源相对路径，例如 references/checklist.md",
     )
+
+
+# 未完成的描述、版本和引用可以保存，发布时再按 SkillPackage 严格校验。
+DraftText = Annotated[str, StringConstraints(pattern=r"^[^\x00]*$")]
+
+
+class SkillDraftContent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: DraftText = Field(max_length=32)
+    description: DraftText = Field(max_length=1024)
+    instructions: DraftText = Field(max_length=200_000)
+    resources: dict[DraftText, Annotated[DraftText, Field(max_length=100_000)]] = Field(max_length=50)
+    required_tools: list[DraftText] = Field(max_length=100)
+    optional_tools: list[DraftText] = Field(max_length=100)
+
+
+class SkillDraftCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(max_length=64, pattern=SKILL_NAME_PATTERN)
+    content: SkillDraftContent
+
+
+class SkillDraftRevision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    revision: int = Field(ge=1, le=2147483647, strict=True)
+
+
+class SkillDraftUpdate(SkillDraftRevision):
+    content: SkillDraftContent
+
+
+class SkillDraftSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    revision: int
+    updated_at: datetime
+
+
+class SkillDraftRead(SkillDraftSummary):
+    content: SkillDraftContent

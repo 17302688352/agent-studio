@@ -6,6 +6,34 @@ export type Skill = Schemas['SkillVersionSummary']
 export type SkillDetail = Schemas['SkillVersionDetail']
 export type SkillBinding = Schemas['AgentSkillBinding']
 export type DependencyCheck = Schemas['SkillDependencyCheck']
+export type SkillDraft = Schemas['SkillDraftRead']
+export type SkillDraftSummary = Schemas['SkillDraftSummary']
+export type SkillContent = Schemas['SkillDraftContent']
+
+const drafts = '/api/skills/drafts'
+
+export function listSkillDrafts(signal?: AbortSignal) {
+  return requestJSON<SkillDraftSummary[]>(drafts, { signal })
+}
+
+export function getSkillDraft(id: string, signal?: AbortSignal) {
+  return requestJSON<SkillDraft>(drafts + '/' + encodeURIComponent(id), { signal })
+}
+
+export function createSkillDraft(body: Schemas['SkillDraftCreate']) {
+  return requestJSON<SkillDraft>(drafts, { method: 'POST', body })
+}
+
+export function updateSkillDraft(id: string, body: Schemas['SkillDraftUpdate']) {
+  return requestJSON<SkillDraft>(drafts + '/' + encodeURIComponent(id), { method: 'PUT', body })
+}
+
+// 发布只接受服务端已经保存的修订，不能携带另一份临时正文。
+export function publishSkillDraft(id: string, revision: number) {
+  return requestJSON<SkillDetail>(drafts + '/' + encodeURIComponent(id) + '/publish', {
+    method: 'POST', body: { revision },
+  })
+}
 
 const root = '/api/skills/versions'
 const path = (id: string) => root + '/' + encodeURIComponent(id)

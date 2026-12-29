@@ -1661,6 +1661,189 @@
         "title": "SkillDependencyCheck",
         "type": "object"
       },
+      "SkillDraftContent": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 1024,
+            "pattern": "^[^\\x00]*$",
+            "title": "Description",
+            "type": "string"
+          },
+          "instructions": {
+            "maxLength": 200000,
+            "pattern": "^[^\\x00]*$",
+            "title": "Instructions",
+            "type": "string"
+          },
+          "optional_tools": {
+            "items": {
+              "pattern": "^[^\\x00]*$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Optional Tools",
+            "type": "array"
+          },
+          "required_tools": {
+            "items": {
+              "pattern": "^[^\\x00]*$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Required Tools",
+            "type": "array"
+          },
+          "resources": {
+            "maxProperties": 50,
+            "patternProperties": {
+              "^[^\\x00]*$": {
+                "maxLength": 100000,
+                "pattern": "^[^\\x00]*$",
+                "type": "string"
+              }
+            },
+            "title": "Resources",
+            "type": "object"
+          },
+          "version": {
+            "maxLength": 32,
+            "pattern": "^[^\\x00]*$",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "description",
+          "instructions",
+          "resources",
+          "required_tools",
+          "optional_tools"
+        ],
+        "title": "SkillDraftContent",
+        "type": "object"
+      },
+      "SkillDraftCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/SkillDraftContent"
+          },
+          "name": {
+            "maxLength": 64,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "content"
+        ],
+        "title": "SkillDraftCreate",
+        "type": "object"
+      },
+      "SkillDraftRead": {
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/SkillDraftContent"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "revision",
+          "updated_at",
+          "content"
+        ],
+        "title": "SkillDraftRead",
+        "type": "object"
+      },
+      "SkillDraftRevision": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "SkillDraftRevision",
+        "type": "object"
+      },
+      "SkillDraftSummary": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "revision",
+          "updated_at"
+        ],
+        "title": "SkillDraftSummary",
+        "type": "object"
+      },
+      "SkillDraftUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/SkillDraftContent"
+          },
+          "revision": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "content"
+        ],
+        "title": "SkillDraftUpdate",
+        "type": "object"
+      },
       "SkillError": {
         "properties": {
           "detail": {
@@ -1702,6 +1885,20 @@
             "title": "Name",
             "type": "string"
           },
+          "optional_tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Optional Tools",
+            "type": "array"
+          },
+          "required_tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Required Tools",
+            "type": "array"
+          },
           "resources": {
             "additionalProperties": {
               "type": "string"
@@ -1721,6 +1918,8 @@
           "description",
           "created_at",
           "enabled",
+          "required_tools",
+          "optional_tools",
           "instructions",
           "resources"
         ],
@@ -4666,6 +4865,327 @@
         "summary": "获取可用对话模型",
         "tags": [
           "Models"
+        ]
+      }
+    },
+    "/api/skills/drafts": {
+      "get": {
+        "operationId": "list_drafts_api_skills_drafts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SkillDraftSummary"
+                  },
+                  "title": "Response List Drafts Api Skills Drafts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "列出未发布的技能草稿",
+        "tags": [
+          "Skills"
+        ]
+      },
+      "post": {
+        "operationId": "create_draft_api_skills_drafts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillDraftCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDraftRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "新建技能草稿",
+        "tags": [
+          "Skills"
+        ]
+      }
+    },
+    "/api/skills/drafts/{draft_id}": {
+      "get": {
+        "operationId": "read_draft_api_skills_drafts__draft_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDraftRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "继续编辑技能草稿",
+        "tags": [
+          "Skills"
+        ]
+      },
+      "put": {
+        "operationId": "update_draft_api_skills_drafts__draft_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillDraftUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDraftRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "按修订号保存技能草稿",
+        "tags": [
+          "Skills"
+        ]
+      }
+    },
+    "/api/skills/drafts/{draft_id}/publish": {
+      "post": {
+        "operationId": "publish_draft_api_skills_drafts__draft_id__publish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillDraftRevision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillVersionDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "发布指定草稿修订",
+        "tags": [
+          "Skills"
         ]
       }
     },
