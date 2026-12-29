@@ -1,12 +1,7 @@
 <script setup lang="ts">
-import { coverFor } from './cover'
-defineProps<{ id: string }>()
+import { Blocks } from '@lucide/vue'
 </script>
 
 <template>
-  <img class="agent-icon" alt="" :src="coverFor(id)" />
+  <span class="agent-icon resource-icon" aria-hidden="true"><Blocks /></span>
 </template>
-
-<style scoped>
-.agent-icon { width: 46px; height: 46px; object-fit: cover; object-position: 72%; border-radius: 12px }
-</style>

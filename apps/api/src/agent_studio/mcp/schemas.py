@@ -112,6 +112,7 @@ class ServerDetail(ServerRead):
 
 class ToolReference(BaseModel):
     agent_id: UUID
+    agent_name: str
     tool_name: str
     definition_id: UUID
     state: Literal["current", "removed", "changed", "disabled", "stale"]

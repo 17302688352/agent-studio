@@ -37,7 +37,7 @@ class ConversationSession(Base):
         server_default=text("gen_random_uuid()"),
     )
     agent_id: Mapped[UUID] = mapped_column(
-        ForeignKey("agents.id"),
+        ForeignKey("agents.id", ondelete="CASCADE"),
     )
     agent_revision: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(
@@ -113,7 +113,7 @@ class Turn(Base):
         server_default=text("gen_random_uuid()"),
     )
     session_id: Mapped[UUID] = mapped_column(
-        ForeignKey("sessions.id"),
+        ForeignKey("sessions.id", ondelete="CASCADE"),
     )
     turn_no: Mapped[int] = mapped_column(Integer)
     request_id: Mapped[UUID] = mapped_column()
@@ -152,7 +152,7 @@ class TurnEvent(Base):
     )
 
     turn_id: Mapped[UUID] = mapped_column(
-        ForeignKey("turns.id"),
+        ForeignKey("turns.id", ondelete="CASCADE"),
         primary_key=True,
     )
     sequence: Mapped[int] = mapped_column(

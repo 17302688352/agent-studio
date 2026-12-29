@@ -1,22 +1,6 @@
 {
   "components": {
     "schemas": {
-      "AgentArchive": {
-        "additionalProperties": false,
-        "properties": {
-          "revision": {
-            "maximum": 2147483647.0,
-            "minimum": 1.0,
-            "title": "Revision",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "revision"
-        ],
-        "title": "AgentArchive",
-        "type": "object"
-      },
       "AgentCreate": {
         "additionalProperties": false,
         "properties": {
@@ -211,18 +195,6 @@
       },
       "AgentRead": {
         "properties": {
-          "archived_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Archived At"
-          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -258,8 +230,7 @@
           "name",
           "description",
           "revision",
-          "created_at",
-          "archived_at"
+          "created_at"
         ],
         "title": "AgentRead",
         "type": "object"
@@ -790,6 +761,49 @@
         "title": "RefreshResult",
         "type": "object"
       },
+      "RemoveSkill": {
+        "additionalProperties": false,
+        "properties": {
+          "draft_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Id"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "version_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Version Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "version_ids"
+        ],
+        "title": "RemoveSkill",
+        "type": "object"
+      },
       "ReplyDone": {
         "properties": {
           "finish_reason": {
@@ -822,6 +836,37 @@
           "finish_reason"
         ],
         "title": "ReplyDone",
+        "type": "object"
+      },
+      "RestoreRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "draft_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Id"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "title": "RestoreRequest",
         "type": "object"
       },
       "Revision": {
@@ -1735,6 +1780,15 @@
             "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
             "title": "Name",
             "type": "string"
+          },
+          "origin": {
+            "default": "editor",
+            "enum": [
+              "editor",
+              "upload"
+            ],
+            "title": "Origin",
+            "type": "string"
           }
         },
         "required": [
@@ -1857,6 +1911,89 @@
         "title": "SkillError",
         "type": "object"
       },
+      "SkillHistory": {
+        "properties": {
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillDraftSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/SkillReference"
+            },
+            "title": "References",
+            "type": "array"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/SkillVersionSummary"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "versions",
+          "references",
+          "draft"
+        ],
+        "title": "SkillHistory",
+        "type": "object"
+      },
+      "SkillReference": {
+        "properties": {
+          "agent_id": {
+            "format": "uuid",
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_id",
+          "name",
+          "revision",
+          "version_id"
+        ],
+        "title": "SkillReference",
+        "type": "object"
+      },
+      "SkillToolOption": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "source"
+        ],
+        "title": "SkillToolOption",
+        "type": "object"
+      },
       "SkillVersionDetail": {
         "properties": {
           "created_at": {
@@ -1892,6 +2029,10 @@
             "title": "Optional Tools",
             "type": "array"
           },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
           "required_tools": {
             "items": {
               "type": "string"
@@ -1912,6 +2053,7 @@
           }
         },
         "required": [
+          "origin",
           "id",
           "name",
           "version",
@@ -2065,12 +2207,17 @@
             "title": "Name",
             "type": "string"
           },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
           "version": {
             "title": "Version",
             "type": "string"
           }
         },
         "required": [
+          "origin",
           "id",
           "name",
           "version",
@@ -2079,6 +2226,53 @@
           "enabled"
         ],
         "title": "SkillVersionSummary",
+        "type": "object"
+      },
+      "SwitchAgent": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "format": "uuid",
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "revision": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "agent_id",
+          "version_id"
+        ],
+        "title": "SwitchAgent",
+        "type": "object"
+      },
+      "SwitchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/SwitchAgent"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Agents",
+            "type": "array"
+          }
+        },
+        "required": [
+          "agents"
+        ],
+        "title": "SwitchRequest",
         "type": "object"
       },
       "TokenUsage": {
@@ -2182,6 +2376,10 @@
             "title": "Agent Id",
             "type": "string"
           },
+          "agent_name": {
+            "title": "Agent Name",
+            "type": "string"
+          },
           "definition_id": {
             "format": "uuid",
             "title": "Definition Id",
@@ -2205,6 +2403,7 @@
         },
         "required": [
           "agent_id",
+          "agent_name",
           "tool_name",
           "definition_id",
           "state"
@@ -2700,6 +2899,70 @@
       }
     },
     "/api/agents/{agent_id}": {
+      "delete": {
+        "operationId": "delete_agent_endpoint_api_agents__agent_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Revision",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentError"
+                }
+              }
+            },
+            "description": "Agent 不存在"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentError"
+                }
+              }
+            },
+            "description": "Agent 版本冲突"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "永久删除智能体及会话",
+        "tags": [
+          "Agents"
+        ]
+      },
       "get": {
         "operationId": "get_agent_endpoint_api_agents__agent_id__get",
         "parameters": [
@@ -2733,7 +2996,7 @@
                 }
               }
             },
-            "description": "Agent 不存在或已归档"
+            "description": "Agent 不存在"
           },
           "422": {
             "content": {
@@ -2794,7 +3057,7 @@
                 }
               }
             },
-            "description": "Agent 不存在或已归档"
+            "description": "Agent 不存在"
           },
           "409": {
             "content": {
@@ -2818,79 +3081,6 @@
           }
         },
         "summary": "更新 Agent",
-        "tags": [
-          "Agents"
-        ]
-      }
-    },
-    "/api/agents/{agent_id}/archive": {
-      "post": {
-        "operationId": "archive_agent_endpoint_api_agents__agent_id__archive_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "agent_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Agent Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AgentArchive"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AgentRead"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AgentError"
-                }
-              }
-            },
-            "description": "Agent 不存在或已归档"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AgentError"
-                }
-              }
-            },
-            "description": "Agent 版本冲突"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "归档 Agent",
         "tags": [
           "Agents"
         ]
@@ -2948,7 +3138,7 @@
                 }
               }
             },
-            "description": "Agent 不存在或已归档"
+            "description": "Agent 不存在"
           },
           "409": {
             "content": {
@@ -3021,7 +3211,7 @@
                 }
               }
             },
-            "description": "Agent 不存在或已归档"
+            "description": "Agent 不存在"
           },
           "422": {
             "content": {
@@ -3082,7 +3272,7 @@
                 }
               }
             },
-            "description": "Agent 不存在或已归档"
+            "description": "Agent 不存在"
           },
           "409": {
             "content": {
@@ -3211,7 +3401,7 @@
                 }
               }
             },
-            "description": "Agent 不存在或已归档"
+            "description": "Agent 不存在"
           },
           "422": {
             "content": {
@@ -3272,7 +3462,7 @@
                 }
               }
             },
-            "description": "Agent 不存在或已归档"
+            "description": "Agent 不存在"
           },
           "409": {
             "content": {
@@ -4973,6 +5163,70 @@
       }
     },
     "/api/skills/drafts/{draft_id}": {
+      "delete": {
+        "operationId": "delete_draft_api_skills_drafts__draft_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Revision",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "按修订号删除技能草稿",
+        "tags": [
+          "Skills"
+        ]
+      },
       "get": {
         "operationId": "read_draft_api_skills_drafts__draft_id__get",
         "parameters": [
@@ -5184,6 +5438,398 @@
           }
         },
         "summary": "发布指定草稿修订",
+        "tags": [
+          "Skills"
+        ]
+      }
+    },
+    "/api/skills/history/{name}": {
+      "delete": {
+        "operationId": "delete_skill_api_skills_history__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveSkill"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "删除整个技能和已确认的草稿",
+        "tags": [
+          "Skills"
+        ]
+      },
+      "get": {
+        "operationId": "read_history_api_skills_history__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "读取技能版本与关联智能体",
+        "tags": [
+          "Skills"
+        ]
+      }
+    },
+    "/api/skills/history/{name}/{vid}": {
+      "delete": {
+        "operationId": "delete_version_api_skills_history__name___vid__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "vid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "移除未绑定版本",
+        "tags": [
+          "Skills"
+        ]
+      }
+    },
+    "/api/skills/history/{name}/{vid}/restore": {
+      "post": {
+        "operationId": "restore_skill_api_skills_history__name___vid__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "vid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDraftRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "将指定版本恢复为可编辑草稿",
+        "tags": [
+          "Skills"
+        ]
+      }
+    },
+    "/api/skills/history/{name}/{vid}/switch": {
+      "post": {
+        "operationId": "switch_skill_api_skills_history__name___vid__switch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "vid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "切换所选智能体的技能版本",
+        "tags": [
+          "Skills"
+        ]
+      }
+    },
+    "/api/skills/tool-options": {
+      "get": {
+        "operationId": "tool_options_api_skills_tool_options_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SkillToolOption"
+                  },
+                  "title": "Response Tool Options Api Skills Tool Options Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillError"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "列出技能可选的工具依赖",
         "tags": [
           "Skills"
         ]

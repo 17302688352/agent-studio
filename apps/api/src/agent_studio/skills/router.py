@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import contextmanager
 from collections.abc import Callable
 from typing import Annotated
 from uuid import UUID
@@ -13,9 +14,11 @@ from agent_studio.mcp.bindings import MCPBindingError, read_bindings, validate_s
 from agent_studio.mcp.router import local_management
 from agent_studio.mcp.schemas import MCPBinding
 from agent_studio.tools import get_available_tools
-from agent_studio.skills import drafts, uploads
+from agent_studio.skills import drafts, history, uploads
+from agent_studio.skills.bindings import SkillBindingError
 from agent_studio.skills.schemas import (
-    SkillDraftCreate,
+    RemoveSkill, RestoreRequest, SkillHistory, SwitchRequest,
+    SkillDraftCreate, SkillToolOption,
     SkillDraftRead,
     SkillDraftRevision,
     SkillDraftSummary,
@@ -34,7 +37,7 @@ from agent_studio.skills.service import (
     check_skill_dependencies,
     get_skill_version_by_id,
     import_skill_version,
-    list_skill_versions,
+    list_skill_versions, list_tool_options,
     set_skill_version_enabled,
 )
 
@@ -278,3 +281,66 @@ async def _dependencies(
             detail="技能版本不存在",
         )
     return result
+
+
+management = APIRouter(
+    dependencies=[Depends(require_editor)],
+    responses={403: {"model": SkillError}, 409: {"model": SkillError}},
+)
+
+
+@contextmanager
+def history_errors():
+    try:
+        yield
+    except (history.HistoryConflict, MCPBindingError, SkillBindingError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@management.get("/tool-options", summary="列出技能可选的工具依赖")
+async def tool_options(db: AsyncSession = Depends(get_session)) -> list[SkillToolOption]:
+    return await list_tool_options(db)
+
+
+@management.get("/history/{name}", summary="读取技能版本与关联智能体")
+async def read_history(name: str, db: AsyncSession = Depends(get_session)) -> SkillHistory:
+    return await history.history(db, name)
+
+
+@management.post("/history/{name}/{vid}/restore", summary="将指定版本恢复为可编辑草稿")
+async def restore_skill(
+    name: str, vid: UUID, body: RestoreRequest, db: AsyncSession = Depends(get_session),
+) -> SkillDraftRead:
+    with history_errors():
+        return await history.restore(db, name, vid, body)
+
+
+@management.post("/history/{name}/{vid}/switch", status_code=204, summary="切换所选智能体的技能版本")
+async def switch_skill(
+    name: str, vid: UUID, body: SwitchRequest, db: AsyncSession = Depends(get_session),
+):
+    with history_errors():
+        await history.switch_agents(db, name, vid, body)
+
+
+@management.delete("/history/{name}/{vid}", status_code=204, summary="移除未绑定版本")
+async def delete_version(name: str, vid: UUID, db: AsyncSession = Depends(get_session)):
+    with history_errors():
+        await history.remove_versions(db, name, RemoveSkill(version_ids=[vid]), entire=False)
+
+
+@management.delete("/history/{name}", status_code=204, summary="删除整个技能和已确认的草稿")
+async def delete_skill(name: str, body: RemoveSkill, db: AsyncSession = Depends(get_session)):
+    with history_errors():
+        await history.remove_versions(db, name, body, entire=True)
+
+
+@management.delete("/drafts/{draft_id}", status_code=204, summary="按修订号删除技能草稿")
+async def delete_draft(
+    draft_id: UUID, revision: Annotated[int, Query(ge=1)], db: AsyncSession = Depends(get_session),
+):
+    with history_errors():
+        await history.discard(db, draft_id, revision)
+
+
+router.include_router(management)

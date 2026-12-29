@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
-import { ArrowUpRight, Check, Globe2, Plug, Plus, RefreshCw, Search, SquareTerminal, X } from '@lucide/vue'
+import { ArrowUpRight, Check, Plug, Plus, RefreshCw, Search, X } from '@lucide/vue'
 import { Button as TButton } from 'tdesign-vue-next'
 import { getMcpOptions, type MCPBinding, type MCPOption, type MCPOptions } from '@agent-studio/sdk/mcp'
 import Modal from '../../components/Modal.vue'
@@ -10,7 +10,6 @@ const emit = defineEmits<{ refresh: [] }>()
 const bindings = defineModel<MCPBinding[]>({ required: true })
 const open = ref(false)
 const query = ref('')
-const dependency = ref('')
 const options = shallowRef<MCPOptions>({ tools: [], local_tools: [] })
 const staged = ref<MCPBinding[]>([])
 const loading = ref(false)
@@ -61,14 +60,12 @@ function issue(t: MCPBinding) {
   if (option.stale) return '目录失效'
   return option.definition_id === t.definition_id ? '' : '定义变化，需重新确认'
 }
-// 从技能选择器进入时保留原选择，按依赖名搜索。工具和映射均需用户亲自确认。
-function begin(name = '') {
+function begin() {
   staged.value = bindings.value.map(t => ({ ...t }))
-  dependency.value = query.value = name
+  query.value = ''
   open.value = true
   void refresh()
 }
-defineExpose({ begin })
 function remove(t: MCPBinding | MCPOption) {
   staged.value = staged.value.filter(v => key(v) !== key(t))
 }
@@ -76,11 +73,13 @@ function choose(t: MCPOption, replace = false) {
   const old = selected.value.get(key(t))
   if (old) remove(t)
   if (old && !replace) return
-  // 内置服务预填同名依赖。第三方工具需要手动声明映射，不能按同名推断授权。
-  const trusted = t.transport === 'stdio' && !options.value.local_tools.includes(t.tool_name)
+  // 同名工具默认满足技能依赖。已有映射和本地实现优先。
+  const mapped = !options.value.local_tools.includes(t.tool_name)
+    && /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(t.tool_name) && !/^(mcp_|read_skill$|read_skill_resource$)/.test(t.tool_name)
+    && !staged.value.some(b => b.skill_alias === t.tool_name)
   staged.value.push({
     server_id: t.server_id, tool_name: t.tool_name, definition_id: t.definition_id,
-    skill_alias: old ? old.skill_alias : trusted ? t.tool_name : null,
+    skill_alias: old ? old.skill_alias : mapped ? t.tool_name : null,
   })
 }
 function apply() {
@@ -94,13 +93,11 @@ onUnmounted(() => controller?.abort())
 
 <template>
   <section class="mcp-bind">
-    <header><Plug />MCP 工具 <small>{{ bindings.length || '连接外部服务' }}</small>
+    <header><Plug />MCP 工具 <small v-if="bindings.length">{{ bindings.length }}</small>
       <button class="manage push" :disabled="disabled" @click="begin()"><Plus />选择工具</button>
     </header>
     <div v-for="t in bindings" :key="key(t)" class="bound">
-      <span class="glyph" :class="{ local: indexed.get(key(t))?.transport === 'stdio' }">
-        <SquareTerminal v-if="indexed.get(key(t))?.transport === 'stdio'" /><Globe2 v-else />
-      </span>
+      <span class="resource-icon"><Plug /></span>
       <div class="name"><strong>{{ t.tool_name }}</strong>
         <small>{{ indexed.get(key(t))?.server_name || t.server_id.slice(0, 8) }}<template v-if="t.skill_alias && t.skill_alias !== t.tool_name"> · 映射 {{ t.skill_alias }}</template></small>
         <small v-if="issue(t)" class="warn">{{ issue(t) }} · 暂不可用</small>
@@ -108,8 +105,6 @@ onUnmounted(() => controller?.abort())
       <button class="icon-button" :disabled="disabled" :aria-label="'撤销授权 ' + t.tool_name + ' · ' + indexed.get(key(t))?.server_name" @click="bindings = bindings.filter(v => key(v) !== key(t))"><X /></button>
     </div>
     <Modal v-if="open" title="选择 MCP 工具" @close="open = false">
-      <p v-if="dependency">技能需要 {{ dependency }}。勾选可信工具并设置映射，应用后回到技能选择。保存智能体草稿后生效。</p>
-      <p v-else>选择允许智能体调用的工具，保存草稿后生效。工具来自下方各服务的目录。</p>
       <div class="search">
         <Search /><input v-model="query" type="search" placeholder="搜索服务或工具" aria-label="搜索服务或工具" />
         <button class="icon-button" aria-label="重新读取工具目录" :disabled="loading" @click="refresh"><RefreshCw /></button>
@@ -121,7 +116,7 @@ onUnmounted(() => controller?.abort())
           <p v-if="!groups.size">{{ query ? '没有匹配的工具' : '暂无工具，请先在 MCP 服务中发现并保存目录。' }}</p>
           <section v-for="[sid, tools] in groups" :key="sid">
             <div class="group">
-              <component :is="tools[0].transport === 'stdio' ? SquareTerminal : Globe2" />
+              <Plug />
               <RouterLink :to="{ name: 'mcp', query: { server: sid } }" target="_blank" rel="noopener">{{ tools[0].server_name }} <ArrowUpRight /></RouterLink>
               <small class="push">{{ !tools[0].enabled ? '已停用' : tools[0].stale ? '刷新失败' : tools[0].transport === 'stdio' ? 'stdio' : 'HTTP' }}</small>
             </div>
@@ -136,12 +131,9 @@ onUnmounted(() => controller?.abort())
                   <button v-if="t.enabled && !t.stale" class="inline-link" @click="choose(t, true)">确认新版 {{ t.definition_id.slice(0, 8) }}</button>
                   <button class="inline-link" @click="remove(t)">撤销授权</button>
                 </div>
-                <details v-else class="note" :open="!!dependency">
+                <details v-else class="note">
                   <summary>技能映射 · {{ selected.get(key(t))?.skill_alias || '未设置' }}</summary>
-                  <button v-if="dependency && selected.get(key(t))?.skill_alias !== dependency" class="inline-link"
-                    @click="selected.get(key(t))!.skill_alias = dependency">设为 {{ dependency }}</button>
                   <input v-model.trim="selected.get(key(t))!.skill_alias" maxlength="64" :aria-label="'技能映射 ' + t.tool_name" placeholder="可选，填写技能依赖的工具名" />
-                  <small>填写技能中声明的业务工具名。模型工具名为 {{ t.model_name }}</small>
                 </details>
               </template>
             </div>
@@ -149,7 +141,6 @@ onUnmounted(() => controller?.abort())
           <div v-for="t in missing" :key="key(t)" class="group warn">{{ t.tool_name }} 已移除<button class="inline-link push" @click="remove(t)">撤销授权</button></div>
         </template>
       </div>
-      <p v-if="options.local_tools.length">本地工具独立授权并优先满足同名依赖 · {{ options.local_tools.join('、') }}</p>
       <p v-if="invalid" role="alert" class="warn">{{ invalid }}</p>
       <footer>
         <RouterLink :to="{ name: 'mcp' }" target="_blank" rel="noopener">管理服务 <ArrowUpRight /></RouterLink>
@@ -168,9 +159,7 @@ header { font-size: 15px; font-weight: 600 }
 .manage:hover, .tool:hover { background: var(--hover) }
 .manage svg, .bound svg, .group svg, .search svg, a svg { width: 15px; height: 15px; flex: none }
 .bound { margin-top: 13px }
-.glyph, .tick { display: grid; place-items: center; flex: none }
-.glyph { width: 31px; height: 31px; background: #e5f6f1; color: #147866; border-radius: 10px }
-.local { background: #efedfe; color: #6652b8 }
+.tick { display: grid; place-items: center; flex: none }
 .name { display: grid; gap: 3px; flex: 1; min-width: 0; overflow-wrap: anywhere }
 strong { font-size: 14px; font-weight: 550 }
 small, .note { color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.55; overflow-wrap: anywhere }

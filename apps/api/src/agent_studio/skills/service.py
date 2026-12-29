@@ -8,10 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent_studio.agents.models import Agent
 from agent_studio.agents.service import AgentNotFoundError
 from agent_studio.config import API_DIR
+from agent_studio.mcp.models import MCPServerRecord, MCPToolRecord
 from agent_studio.skills.models import SkillVersion, SkillVersionPolicy
 from agent_studio.skills.resources import load_skill_package
 from agent_studio.skills.schemas import (
-    SkillDependencyCheck,
+    SkillDependencyCheck, SkillToolOption,
     SkillPackage,
     SkillVersionDetail,
     SkillVersionImport,
@@ -19,7 +20,7 @@ from agent_studio.skills.schemas import (
     SkillVersionPolicyRead,
     SkillVersionSummary,
 )
-from agent_studio.tools import get_available_tools
+from agent_studio.tools import build_tool_registry, get_available_tools
 
 
 class SkillVersionConflictError(Exception):
@@ -34,6 +35,7 @@ class SkillPackageImportError(Exception):
 def _version_detail(version: SkillVersion, policy: SkillVersionPolicy) -> SkillVersionDetail:
     return SkillVersionDetail(
         id=version.id,
+        origin=version.origin,
         name=version.name,
         version=version.version,
         description=version.description,
@@ -61,19 +63,21 @@ async def create_skill_version(
 # 事务由导入或发布入口持有，让版本、策略和草稿状态一起提交。
 async def insert_version(
     session: AsyncSession, package: SkillPackage,
-    required_tools: list[str], optional_tools: list[str],
+    required_tools: list[str], optional_tools: list[str], origin: str = "directory",
 ) -> SkillVersionDetail:
     # 联合唯一约束裁决并发导入，冲突时不覆盖旧快照，也不会返回新行。
     stmt = (
         insert(SkillVersion)
         .values(
             name=package.name,
+            origin=origin,
             version=package.metadata.version,
             description=package.description,
             instructions=package.instructions,
             resources=package.resources,
         )
-        .on_conflict_do_nothing(constraint="uq_skill_versions_name_version")
+        .on_conflict_do_nothing(index_elements=[SkillVersion.name, SkillVersion.version],
+                                index_where=SkillVersion.deleted_at.is_(None))
         .returning(SkillVersion)
     )
 
@@ -107,6 +111,7 @@ async def get_skill_version(
         stmt = select(SkillVersion).where(
             SkillVersion.name == name,
             SkillVersion.version == version,
+            SkillVersion.deleted_at.is_(None),
         )
         result = await session.execute(stmt)
         return result.scalar_one_or_none()
@@ -127,6 +132,7 @@ async def list_skill_versions(
         total_stmt = (
             select(func.count())
             .select_from(SkillVersion)
+            .where(SkillVersion.deleted_at.is_(None))
             .join(
                 SkillVersionPolicy,
                 SkillVersionPolicy.version_id == SkillVersion.id,
@@ -144,12 +150,14 @@ async def list_skill_versions(
                 SkillVersion.version,
                 SkillVersion.description,
                 SkillVersion.created_at,
+                SkillVersion.origin,
                 SkillVersionPolicy.enabled,
             )
             .join(
                 SkillVersionPolicy,
                 SkillVersionPolicy.version_id == SkillVersion.id,
             )
+            .where(SkillVersion.deleted_at.is_(None))
             # 创建时间相同时用唯一 ID 确定顺序。
             .order_by(SkillVersion.created_at.desc(), SkillVersion.id.desc())
             .offset(offset)
@@ -175,7 +183,7 @@ async def get_skill_version_by_id(
                 SkillVersionPolicy,
                 SkillVersionPolicy.version_id == SkillVersion.id,
             )
-            .where(SkillVersion.id == version_id)
+            .where(SkillVersion.id == version_id, SkillVersion.deleted_at.is_(None))
         )
         result = await session.execute(stmt)
         row = result.one_or_none()
@@ -214,7 +222,8 @@ async def set_skill_version_enabled(
 ) -> SkillVersionPolicyRead | None:
     stmt = (
         update(SkillVersionPolicy)
-        .where(SkillVersionPolicy.version_id == version_id)
+        .where(SkillVersionPolicy.version_id == version_id, SkillVersionPolicy.version_id == SkillVersion.id,
+               SkillVersion.deleted_at.is_(None))
         .values(enabled=enabled)
         .returning(SkillVersionPolicy)
     )
@@ -232,18 +241,21 @@ async def check_skill_dependencies(
     available_tools: frozenset[str] | None = None,
 ) -> SkillDependencyCheck | None:
     async with session.begin():
-        policy = await session.get(SkillVersionPolicy, version_id)
+        policy = await session.scalar(
+            select(SkillVersionPolicy).join(SkillVersion).where(
+                SkillVersion.id == version_id, SkillVersion.deleted_at.is_(None),
+            )
+        )
         if policy is None:
             return None
 
         active_agent_id = await session.scalar(
             select(Agent.id).where(
                 Agent.id == agent_id,
-                Agent.archived_at.is_(None),
             )
         )
         if active_agent_id is None:
-            raise AgentNotFoundError("Agent 不存在或已归档")
+            raise AgentNotFoundError("Agent 不存在")
         enabled = policy.enabled
         required = set(policy.required_tools)
         optional = set(policy.optional_tools)
@@ -262,3 +274,16 @@ async def check_skill_dependencies(
         missing_required_tools=sorted(missing_required),
         missing_optional_tools=sorted(missing_optional),
     )
+
+
+# 仅从本地注册表和已保存的有效 MCP 目录读取候选项。技能只保存依赖名。
+async def list_tool_options(db: AsyncSession) -> list[SkillToolOption]:
+    rows = await db.execute(
+        select(MCPToolRecord.name, MCPServerRecord.name)
+        .join(MCPServerRecord, MCPServerRecord.id == MCPToolRecord.server_id)
+        .where(MCPServerRecord.enabled, MCPServerRecord.last_error.is_(None))
+        .order_by(MCPServerRecord.name, MCPToolRecord.name)
+    )
+    options = [SkillToolOption(name=n, source="内置工具") for n in sorted(build_tool_registry().names)]
+    options.extend(SkillToolOption(name=name, source=source) for name, source in rows)
+    return options

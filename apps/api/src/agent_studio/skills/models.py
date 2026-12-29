@@ -7,7 +7,7 @@ from sqlalchemy import (
     ForeignKey,
     String,
     Text,
-    UniqueConstraint,
+    Index,
     func,
     text,
 )
@@ -22,7 +22,8 @@ class SkillVersion(Base):
     __tablename__ = "skill_versions"
 
     __table_args__ = (
-        UniqueConstraint("name", "version", name="uq_skill_versions_name_version"),
+        Index("uq_skill_versions_active", "name", "version", unique=True,
+              postgresql_where=text("deleted_at IS NULL")),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -30,6 +31,8 @@ class SkillVersion(Base):
         server_default=text("gen_random_uuid()"),
     )
     name: Mapped[str] = mapped_column(String(64))
+    origin: Mapped[str] = mapped_column(String(20), server_default=text("'legacy'"))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     version: Mapped[str] = mapped_column(String(32))
     description: Mapped[str] = mapped_column(String(1024))
     instructions: Mapped[str] = mapped_column(Text)
@@ -64,5 +67,18 @@ class SkillDraft(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, server_default=text("gen_random_uuid()"))
     name: Mapped[str] = mapped_column(String(64), unique=True)
     revision: Mapped[int] = mapped_column(server_default=text("1"))
+    origin: Mapped[str] = mapped_column(String(20), server_default=text("'editor'"))
     content: Mapped[dict] = mapped_column(JSONB)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# 版本切换记录和 Agent 修订在同一事务落库。
+class SkillSwitch(Base):
+    __tablename__ = "skill_switches"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=text("gen_random_uuid()"))
+    agent_id: Mapped[UUID] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"))
+    revision: Mapped[int]
+    previous_id: Mapped[UUID] = mapped_column(ForeignKey("skill_versions.id"))
+    target_id: Mapped[UUID] = mapped_column(ForeignKey("skill_versions.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

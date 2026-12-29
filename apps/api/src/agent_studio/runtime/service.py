@@ -66,7 +66,6 @@ async def create_session(
             select(Agent)
             .where(
                 Agent.id == agent_id,
-                Agent.archived_at.is_(None),
             )
             .with_for_update(read=True)
         )
@@ -74,7 +73,7 @@ async def create_session(
 
         # 1. 判断 Agent 是否存在
         if agent is None:
-            raise AgentNotFoundError("Agent 不存在或已归档")
+            raise AgentNotFoundError("Agent 不存在")
 
         # 2. 判断 agent.revision 与 data.revision 是否一致
         if agent.revision != data.revision:
@@ -108,7 +107,7 @@ async def list_sessions(
 ) -> SessionPage:
     agent = await get_agent(session, agent_id)
     if agent is None:
-        raise AgentNotFoundError("Agent 不存在或已归档")
+        raise AgentNotFoundError("Agent 不存在")
 
     offset = (page - 1) * page_size
 
@@ -173,7 +172,6 @@ async def list_turns(
         .where(
             ConversationSession.id == session_id,
             ConversationSession.agent_id == agent_id,
-            Agent.archived_at.is_(None),
         )
     )
 
@@ -243,14 +241,13 @@ async def create_turn(
             select(Agent)
             .where(
                 Agent.id == agent_id,
-                Agent.archived_at.is_(None),
             )
             .with_for_update(read=True)
         )
         agent = await session.scalar(agent_stmt)
 
         if agent is None:
-            raise AgentNotFoundError("Agent 不存在或已归档")
+            raise AgentNotFoundError("Agent 不存在")
 
         conversation_stmt = (
             select(ConversationSession)
@@ -476,7 +473,6 @@ async def get_turn(
                 Turn.id == turn_id,
                 ConversationSession.id == session_id,
                 Agent.id == agent_id,
-                Agent.archived_at.is_(None),
             )
         )
 

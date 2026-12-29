@@ -29,7 +29,6 @@ class AgentRead(BaseModel):
     description: str | None
     revision: int
     created_at: datetime
-    archived_at: datetime | None
 
 
 class AgentPage(BaseModel):
@@ -70,12 +69,6 @@ class AgentUpdate(BaseModel):
 
         # 4. 返回 self
         return self
-
-
-class AgentArchive(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    revision: ExpectedRevision
 
 
 class AgentSkillBinding(BaseModel):

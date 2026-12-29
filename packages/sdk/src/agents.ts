@@ -28,10 +28,6 @@ export function updateAgent(id: string, body: Schemas['AgentUpdate']) {
   return requestJSON<Agent>(path(id), { method: 'PATCH', body })
 }
 
-export function archiveAgent(id: string, body: Schemas['AgentArchive']) {
-  return requestJSON<Agent>(path(id) + '/archive', { method: 'POST', body })
-}
-
 export function listModels(signal?: AbortSignal) {
   return requestJSON<ModelOption[]>('/api/models', { signal })
 }
@@ -42,4 +38,8 @@ export function getDraft(id: string, signal?: AbortSignal) {
 
 export function saveDraft(id: string, body: Schemas['AgentDraftSave']) {
   return requestJSON<DraftRead>(path(id) + '/draft', { method: 'PUT', body })
+}
+
+export function deleteAgent(agent: Agent) {
+  return requestJSON<void>(path(agent.id) + '?revision=' + agent.revision, { method: 'DELETE' })
 }

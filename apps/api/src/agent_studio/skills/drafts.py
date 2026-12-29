@@ -94,4 +94,4 @@ async def publish_draft(db: AsyncSession, draft_id: UUID, revision: int) -> Skil
         if row is None:
             raise SkillVersionConflictError(STALE)
         package, policy = validate_publication(row.name, SkillDraftContent.model_validate(row.content))
-        return await insert_version(db, package, policy.required_tools, policy.optional_tools)
+        return await insert_version(db, package, policy.required_tools, policy.optional_tools, row.origin)

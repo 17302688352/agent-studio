@@ -5,7 +5,6 @@ from uuid import UUID
 from sqlalchemy import and_, delete, insert, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_studio.agents.models import Agent
 from agent_studio.mcp.catalog import build_model_tool_name
 from agent_studio.mcp.models import AgentMCPTool as Grant, MCPServerRecord as Server, MCPToolRecord as Tool
 from agent_studio.mcp.schemas import MCPBinding, MCPOption, MCPOptions
@@ -79,14 +78,13 @@ async def replace_bindings(db: AsyncSession, agent_id: UUID, selected: Sequence[
         await db.execute(insert(Grant), [dict(agent_id=agent_id, **b.model_dump()) for b in selected])
 
 
-# 每次调用都基于数据库实时授权。停用、刷新失败、归档或同名重建时，连接查询自然无结果。
+# 每次调用都基于数据库实时授权。停用、刷新失败或同名重建时，连接查询自然无结果。
 def granted(agent_id: UUID):
     return (
         select(Server, Tool, Grant)
-        .join_from(Grant, Agent, Agent.id == Grant.agent_id)
         .join_from(Grant, Server, Server.id == Grant.server_id)
         .join_from(Grant, Tool, and_(Tool.server_id == Grant.server_id, Tool.name == Grant.tool_name,
                                     Tool.definition_id == Grant.definition_id))
-        .where(Grant.agent_id == agent_id, Agent.archived_at.is_(None),
+        .where(Grant.agent_id == agent_id,
                Server.enabled, Server.last_error.is_(None))
     )

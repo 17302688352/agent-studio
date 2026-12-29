@@ -61,7 +61,7 @@ async function confirm() {
   busy.value = true
   error.value = ''
   try {
-    emit('edit', await createSkillDraft({ name: name.value.trim(), content: preview.value.content }))
+    emit('edit', await createSkillDraft({ origin: 'upload', name: name.value.trim(), content: preview.value.content }))
   } catch (e) { error.value = message(e) }
   finally { busy.value = false }
 }
@@ -91,7 +91,7 @@ metadata:
     </template>
     <template v-else>
       <div class="lead">
-        <SkillMark :name="preview.name" />
+        <SkillMark />
         <label>草稿名称<input v-model="name" maxlength="64" :disabled="busy" @input="error = ''" /></label>
         <span>v{{ preview.content.version }}</span>
       </div>
@@ -109,7 +109,7 @@ metadata:
       <p v-if="preview.content.required_tools.length">必需工具 · {{ preview.content.required_tools.join('、') }}</p>
       <p v-if="preview.content.optional_tools.length">可选工具 · {{ preview.content.optional_tools.join('、') }}</p>
       <p v-if="!preview.content.required_tools.length && !preview.content.optional_tools.length">未声明工具依赖</p>
-      <p>仅创建草稿。请在发布前核对外部指令，工具仍需在智能体中单独授权。</p>
+      <p>导入不会发布或授权工具。</p>
     </template>
     <p v-if="error" class="problem-text" role="alert">{{ error }}</p>
     <footer v-if="preview">

@@ -5,7 +5,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_studio.agents.models import Agent
 from agent_studio.agents.schemas import (
-    AgentArchive,
     AgentCreate,
     AgentDraftRead,
     AgentDraftSave,
@@ -47,10 +46,9 @@ async def get_agent(
     session: AsyncSession,
     agent_id: UUID,
 ) -> AgentRead | None:
-    # 1. 根据主键查询未归档的 Agent
+    # 1. 根据主键查询Agent
     stmt = select(Agent).where(
         Agent.id == agent_id,
-        Agent.archived_at.is_(None),
     )
     agent = await session.scalar(stmt)
 
@@ -70,12 +68,7 @@ async def list_agents(
     # 1. 计算 offset
     offset = (page - 1) * page_size
 
-    # 2. 构建总数查询（排除已归档）
-    count_stmt = (
-        select(func.count())
-        .select_from(Agent)
-        .where(Agent.archived_at.is_(None))
-    )
+    count_stmt = select(func.count()).select_from(Agent)
 
     # 3. 获取 total
     total = await session.scalar(count_stmt) or 0
@@ -83,7 +76,6 @@ async def list_agents(
     # 4. 构建分页查询（与总数查询保持一致的过滤条件）
     stmt = (
         select(Agent)
-        .where(Agent.archived_at.is_(None))
         .order_by(Agent.created_at.desc(), Agent.id.desc())
         .offset(offset)
         .limit(page_size)
@@ -124,7 +116,6 @@ async def _raise_write_error(
     existing_id = await session.scalar(
         select(Agent.id).where(
             Agent.id == agent_id,
-            Agent.archived_at.is_(None),
         )
     )
     if existing_id is None:
@@ -149,7 +140,6 @@ async def update_agent(
             update(Agent)
             .where(
                 Agent.id == agent_id,
-                Agent.archived_at.is_(None),
                 Agent.revision == data.revision,
             )
             .values(
@@ -173,37 +163,6 @@ async def update_agent(
     return result
 
 
-async def archive_agent(
-    session: AsyncSession,
-    agent_id: UUID,
-    data: AgentArchive,
-) -> AgentRead:
-    async with session.begin():
-        stmt = (
-            update(Agent)
-            .where(
-                Agent.id == agent_id,
-                Agent.archived_at.is_(None),
-                Agent.revision == data.revision,
-            )
-            .values(
-                archived_at=func.now(),
-                revision=Agent.revision + 1,
-            )
-            .returning(Agent)
-        )
-
-        agent = await session.scalar(stmt)
-
-        if agent is None:
-            await _raise_write_error(session, agent_id)
-
-        await replace_bindings(session, agent_id, [])
-        result = AgentRead.model_validate(agent)
-
-    return result
-
-
 async def get_agent_draft(
     session: AsyncSession,
     agent_id: UUID,
@@ -211,7 +170,6 @@ async def get_agent_draft(
     # 共享锁覆盖草稿与授权的两次读取，不能把旧修订拼到新授权上。
     stmt = select(Agent).where(
         Agent.id == agent_id,
-        Agent.archived_at.is_(None),
     ).with_for_update(read=True)
     agent = await session.scalar(stmt)
 
@@ -248,20 +206,19 @@ async def save_agent_draft(
     # 3. 批量校验绑定，失败时保留原草稿与修订号
     async with session.begin():
         current = await session.scalar(select(Agent).where(
-            Agent.id == agent_id, Agent.archived_at.is_(None), Agent.revision == data.revision,
+            Agent.id == agent_id, Agent.revision == data.revision,
         ).with_for_update())
         if current is None:
             await _raise_write_error(session, agent_id)
         previous = await read_bindings(session, agent_id)
         # 旧客户端省略该字段时保留授权。显式 [] 才表示全部撤销。
         selected = data.draft.mcp_tools if "mcp_tools" in data.draft.model_fields_set else previous
-        dependencies = await validate_selection(session, selected, previous, local, lock=True)
+        await validate_selection(session, selected, previous, local, lock=True)
         existing_skills = {UUID(item["version_id"]) for item in (current.draft_config or {}).get("skills", [])}
         await validate_skill_bindings(
             session,
-            agent_id=agent_id,
             version_ids=[binding.version_id for binding in data.draft.skills],
-            available_tools=dependencies,
+            # 编辑时允许先保存缺工具的技能，执行时由目录按实际可用工具过滤。
             retained=existing_skills,
         )
 
@@ -270,7 +227,6 @@ async def save_agent_draft(
             update(Agent)
             .where(
                 Agent.id == agent_id,
-                Agent.archived_at.is_(None),
                 Agent.revision == data.revision,
             )
             .values(
@@ -296,3 +252,23 @@ async def save_agent_draft(
 
     # 7. 返回结果
     return result
+
+
+# 新建会话和 Turn 都先共享锁定 Agent。独占锁覆盖检查与级联删除，禁止期间插入新任务。
+async def delete_agent(db: AsyncSession, agent_id: UUID, revision: int) -> None:
+    from agent_studio.runtime.models import ConversationSession, Turn
+
+    async with db.begin():
+        agent = await db.scalar(select(Agent).where(Agent.id == agent_id).with_for_update())
+        if not agent:
+            raise AgentNotFoundError("智能体不存在")
+        if agent.revision != revision:
+            raise AgentRevisionConflictError("智能体已更新，请刷新后确认")
+        active = await db.scalar(
+            select(Turn.id).join(ConversationSession)
+            .where(ConversationSession.agent_id == agent_id, Turn.status.in_(["pending", "running"]))
+            .limit(1)
+        )
+        if active:
+            raise AgentRevisionConflictError("请等对话结束或停止运行后再删除")
+        await db.delete(agent)

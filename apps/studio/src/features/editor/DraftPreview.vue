@@ -8,7 +8,7 @@ import type { Agent, Draft } from '@agent-studio/sdk/agents'
 import type { Skill } from '@agent-studio/sdk/skills'
 import SessionPicker from './SessionPicker.vue'
 import { isActive, maxReconnects, useConversation, type Message } from './useConversation'
-import { coverFor } from '../agents/cover'
+import AgentIcon from '../agents/AgentIcon.vue'
 import DebugReply from './DebugReply.vue'
 import { useCopy } from './useCopy'
 
@@ -173,7 +173,7 @@ function duration(turn: Message) {
     <div v-show="!code" class="playground">
       <div v-if="loading" class="reading" role="status">正在读取会话…</div>
       <div v-else-if="!turns.length" class="stage">
-        <div class="scene" aria-hidden="true"><img :src="coverFor(agent.id)" alt="" /></div>
+        <AgentIcon class="scene" />
         <h2>{{ agent.name }}</h2>
         <p v-if="agent.description">{{ agent.description }}</p>
       </div>
@@ -186,7 +186,7 @@ function duration(turn: Message) {
             <div class="user-prompt">{{ turn.question }}</div>
           </div>
           <DebugReply
-            :id="agent.id" :name="agent.name" :revision="selection?.agent_revision"
+            :name="agent.name" :revision="selection?.agent_revision"
             :phase="isActive(turn) ? 'streaming' : turn.status === 'cancelled' ? 'stopped' : turn.status"
             :answer="turn.answer || ''" :elapsed="duration(turn)" :first-text="turn.firstText ?? null"
             :result="turn.result" :steps="turn.steps" :error="problem(turn)"

@@ -103,7 +103,7 @@ export async function* streamChat(
   if (!response.ok || type !== 'text/event-stream' || !response.body) {
     await response.body?.cancel()
     if (target && response.status === 409) throw new DraftConflict('草稿有变更，请同步最新配置后重试。')
-    if (target && response.status === 404) throw new Error('智能体已归档或不存在。')
+    if (target && response.status === 404) throw new Error('智能体不存在。')
     if (target && response.status === 503) throw new Error('草稿指定的模型暂不可用，请检查模型配置。')
     if (response.status === 422) throw new Error('请输入 1 至 2000 个字符的问题')
     if (!response.ok) throw new Error('请求失败，HTTP ' + response.status)

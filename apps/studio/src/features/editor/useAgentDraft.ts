@@ -105,7 +105,7 @@ export function useAgentDraft(id: string) {
       reset()
     } catch (cause) {
       const status = cause instanceof ApiError && cause.status
-      loadError.value = status === 404 || status === 422 ? '此智能体已归档或不存在' : '暂时无法加载配置，请重试'
+      loadError.value = status === 404 || status === 422 ? '此智能体不存在' : '暂时无法加载配置，请重试'
     } finally {
       loading.value = false
     }
@@ -135,7 +135,7 @@ export function useAgentDraft(id: string) {
           ? `${issue.msg}。本地修改已保留。`
           : '配置未通过校验，请检查模型、生成参数、执行限制和技能绑定。'
       } else if (status === 404) {
-        saveError.value = '智能体已归档或不存在，请先复制提示词。'
+        saveError.value = '智能体不存在，请先复制提示词。'
       } else {
         saveError.value = '保存失败，已保留本地修改。请检查网络后重试。'
       }

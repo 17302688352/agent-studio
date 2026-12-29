@@ -3,10 +3,10 @@ import { computed, ref } from 'vue'
 import { Button as TButton, Input as TInput, Textarea as TTextarea } from 'tdesign-vue-next'
 import { ApiError, createAgent, updateAgent, type Agent } from '@agent-studio/sdk/agents'
 
-const props = defineProps<{ agent?: Agent; initial?: { name: string; description: string } }>()
+const props = defineProps<{ agent?: Agent }>()
 const emit = defineEmits<{ saved: [agent: Agent]; cancel: []; busy: [value: boolean] }>()
-const name = ref(props.agent?.name ?? props.initial?.name ?? '')
-const description = ref(props.agent?.description ?? props.initial?.description ?? '')
+const name = ref(props.agent?.name ?? '')
+const description = ref(props.agent?.description ?? '')
 const saving = ref(false)
 const error = ref('')
 const touched = ref(false)
@@ -29,7 +29,7 @@ async function submit() {
   } catch (cause) {
     const status = cause instanceof ApiError && cause.status
     if (status === 409) error.value = '此 Agent 已在其他位置修改。请复制你的改动，刷新后再编辑。'
-    else if (status === 404) error.value = '此 Agent 已归档或不存在。'
+    else if (status === 404) error.value = '此 Agent 不存在。'
     else error.value = '保存失败，请检查网络或 API 服务后重试。'
   } finally {
     saving.value = false

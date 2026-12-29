@@ -10,7 +10,6 @@ from agent_studio.agents.debug import (
     prepare_debug_snapshot,
 )
 from agent_studio.agents.schemas import (
-    AgentArchive,
     AgentCreate,
     AgentDebugRequest,
     AgentDraftRead,
@@ -24,8 +23,8 @@ from agent_studio.agents.service import (
     AgentModelNotFoundError,
     AgentNotFoundError,
     AgentRevisionConflictError,
-    archive_agent,
     create_agent,
+    delete_agent,
     get_agent,
     get_agent_draft,
     list_agents,
@@ -40,7 +39,7 @@ from agent_studio.mcp.router import local_management
 from agent_studio.mcp.schemas import MCPOptions
 from agent_studio.skills.bindings import SkillBindingError
 
-NOT_FOUND = {404: {"model": AgentError, "description": "Agent 不存在或已归档"}}
+NOT_FOUND = {404: {"model": AgentError, "description": "Agent 不存在"}}
 WRITE_ERRORS = {
     **NOT_FOUND,
     409: {"model": AgentError, "description": "Agent 版本冲突"},
@@ -116,31 +115,6 @@ async def update_agent_endpoint(
 ) -> AgentRead:
     try:
         return await update_agent(session, agent_id, body)
-    except AgentNotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Agent 不存在",
-        ) from exc
-    except AgentRevisionConflictError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Agent 已被其他操作修改，请刷新后重试",
-        ) from exc
-
-
-@router.post(
-    "/{agent_id}/archive",
-    response_model=AgentRead,
-    summary="归档 Agent",
-    responses=WRITE_ERRORS,
-)
-async def archive_agent_endpoint(
-    agent_id: UUID,
-    body: AgentArchive,
-    session: AsyncSession = Depends(get_session),
-) -> AgentRead:
-    try:
-        return await archive_agent(session, agent_id, body)
     except AgentNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -265,7 +239,7 @@ async def debug_agent_stream_endpoint(
     except AgentNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Agent 不存在或已归档",
+            detail="Agent 不存在",
         ) from exc
     except AgentRevisionConflictError as exc:
         raise HTTPException(
@@ -295,3 +269,18 @@ async def debug_agent_stream_endpoint(
             "X-Agent-Revision": str(snapshot.revision),
         },
     )
+
+
+@router.delete("/{agent_id}", status_code=204, summary="永久删除智能体及会话", responses=WRITE_ERRORS)
+async def delete_agent_endpoint(
+    request: Request, agent_id: UUID, revision: Annotated[int, Query(ge=1)],
+    db: AsyncSession = Depends(get_session),
+):
+    if not local_management(request):
+        raise HTTPException(403, "仅允许本机删除智能体")
+    try:
+        await delete_agent(db, agent_id, revision)
+    except AgentNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except AgentRevisionConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc

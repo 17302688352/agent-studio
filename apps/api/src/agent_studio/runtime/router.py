@@ -59,7 +59,7 @@ router = APIRouter(
     responses={
         404: {
             "model": RuntimeErrorResponse,
-            "description": "Agent 不存在或已归档",
+            "description": "Agent 不存在",
         },
         409: {
             "model": RuntimeErrorResponse,
@@ -81,7 +81,7 @@ async def create_session_endpoint(
     except AgentNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Agent 不存在或已归档",
+            detail="Agent 不存在",
         ) from exc
     except AgentRevisionConflictError as exc:
         raise HTTPException(
@@ -102,7 +102,7 @@ async def create_session_endpoint(
     responses={
         404: {
             "model": RuntimeErrorResponse,
-            "description": "Agent 不存在或已归档",
+            "description": "Agent 不存在",
         },
     },
 )
@@ -122,7 +122,7 @@ async def list_sessions_endpoint(
     except AgentNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Agent 不存在或已归档",
+            detail="Agent 不存在",
         ) from exc
 
 
@@ -207,7 +207,7 @@ async def create_turn_endpoint(
     except AgentNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="智能体不存在或已归档",
+            detail="智能体不存在",
         ) from exc
     except SessionNotFoundError as exc:
         raise HTTPException(

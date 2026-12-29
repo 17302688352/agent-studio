@@ -6,10 +6,11 @@ import { previewResource } from '@agent-studio/sdk/skills'
 import { Button as TButton } from 'tdesign-vue-next'
 import { followSkillLink, markdown } from './skillMarkdown'
 import Modal from '../../components/Modal.vue'
+import ToolDependencies from './ToolDependencies.vue'
 import SkillMark from './SkillMark.vue'
 import { useSkillEditor } from './useSkillEditor'
 
-const { name, content, required, optional, draft, fromVersion, dirty, loading, failed, busy, error,
+const { name, content, draft, fromVersion, dirty, loading, failed, busy, error,
   uploading, confirming, savedTime, load, submit } = useSkillEditor()
 const picker = ref<HTMLInputElement>()
 const toolsOpen = ref(false)
@@ -30,7 +31,7 @@ const body = computed({
 })
 const rendered = computed(() => markdown.render(body.value))
 watch(loading, () => { file.value = ''; preview.value = false; toolsOpen.value = false })
-const toolCount = computed(() => (required.value + ',' + optional.value).split(/[\s,，]+/).filter(Boolean).length)
+const toolCount = computed(() => content.value.required_tools.length + content.value.optional_tools.length)
 
 // 先校验整批资料，全部通过才写入本地工作副本，不覆盖同名文件。
 async function uploadFiles() {
@@ -141,22 +142,18 @@ function follow(event: MouseEvent) {
         <p v-if="!files.length">可添加模板或清单，供模型按需读取。</p>
         <button class="config" :aria-expanded="toolsOpen" @click="toolsOpen = !toolsOpen"><SlidersHorizontal />工具依赖
           <small>{{ toolCount || '可选' }}</small><ChevronDown class="push" /></button>
-        <section v-if="toolsOpen" class="tools-config">
-          <p>填写工具名，多个用逗号分隔。智能体需另外授权。</p>
-          <label>必需工具<input v-model="required" placeholder="如 list_branches" spellcheck="false" /></label>
-          <label>可选工具<input v-model="optional" placeholder="如 list_commits" spellcheck="false" /></label>
-        </section>
+        <ToolDependencies v-if="toolsOpen" v-model:required="content.required_tools" v-model:optional="content.optional_tools" />
       </aside>
       <section class="writing">
         <div class="identity">
-          <SkillMark :name="name || 'new-skill'" />
+          <SkillMark />
           <input v-model="name" aria-label="技能名称" :readonly="!!draft || !!fromVersion" maxlength="64"
             spellcheck="false" placeholder="技能名称" />
           <label class="version">v<input v-model="content.version" aria-label="版本号" placeholder="1.0.0" maxlength="32" /></label>
         </div>
         <p v-if="!draft && !fromVersion" class="hint">使用小写英文、数字和短横线，例如 gitlab-brief。首次保存后名称固定。</p>
         <textarea v-if="!file" v-model="content.description" rows="2" class="description" maxlength="1024" aria-label="技能描述"
-          placeholder="描述这个技能的用途和触发时机，帮助模型判断何时使用。" />
+          placeholder="什么时候使用这个技能？" />
         <div v-else class="file-actions">
           <button @click="reference(file)"><Link2 />{{ content.instructions.includes('](' + file + ')') ? '查看指令中的引用' : '插入到执行指令' }}</button>
           <button @click="remove = file">移除资料</button>

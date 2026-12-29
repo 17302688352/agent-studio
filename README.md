@@ -2,6 +2,13 @@
 
 在仓库根目录分别运行 `pnpm dev:studio` 和 `pnpm dev:api`。Vite（5176）将 `/api` 代理到 FastAPI（8200）。
 
+可以跳过 pnpm，直接在/api启动后端：
+
+```powershell
+uv run --locked uvicorn agent_studio.main:app --host 127.0.0.1 --port 8200 --reload --loop asyncio:new_event_loop --reload-dir src
+```
+
+
 ## 一、目录结构总览
 
 ```text

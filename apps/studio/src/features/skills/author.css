@@ -31,7 +31,6 @@ aside { overflow-y: auto; padding: 4px; display: flex; flex-direction: column; g
 label { display: grid; gap: 8px }
 label input { background: var(--canvas); padding: 10px 12px; border-radius: 10px; font-size: 13px; font-weight: 400 }
 label input:focus { outline: 1px solid #90959e; outline-offset: 0 }
-.tools-config label { margin-top: 16px; font-size: 13px; color: var(--secondary) }
 aside p, .note, .empty { color: var(--muted); font-size: 13px; margin-top: 7px; line-height: 1.8 }
 nav button, .config, .file-actions button { justify-content: flex-start; gap: 9px; padding: 10px; border-radius: 9px; color: var(--secondary); font-size: 13px; width: 100% }
 nav button:hover, .config:hover, .file-actions button:hover { background: var(--canvas); color: var(--ink) }
@@ -43,8 +42,7 @@ nav .main-file svg { color: #4862be }
 .upload { color: #3659a4 }
 .config { margin-top: 14px; font-weight: 550; color: var(--ink) }
 .config[aria-expanded=true] .push { transform: rotate(180deg) }
-aside p, .tools-config { padding-inline: 9px }
-.tools-config p { padding: 0 }
+aside p { padding-inline: 9px }
 .file-actions { display: flex; gap: 6px; margin-block: 10px }
 .file-actions button { width: auto }
 .version { display: flex; align-items: center; background: var(--canvas); border-radius: 9px; gap: 2px; padding-left: 10px; font-size: 13px; color: var(--muted) }

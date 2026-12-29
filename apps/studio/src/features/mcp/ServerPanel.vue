@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Button as TButton } from 'tdesign-vue-next'
-import { Activity, ArrowUpRight, Check, CircleAlert, Globe2, Link2, ListTree, Pencil, RefreshCw, Settings2, SquareTerminal, Trash2, Unplug } from '@lucide/vue'
+import { Activity, ArrowUpRight, Check, CircleAlert, Plug, Link2, ListTree, Pencil, RefreshCw, Settings2, Trash2, Unplug } from '@lucide/vue'
 import {
   ApiError, deleteServer, discover, refreshCatalog, setEnabled, testServer,
   type Detail, type Discovery, type Reference, type Tool,
@@ -98,7 +98,7 @@ async function submit() {
 <template>
   <div class="panel">
     <div class="meta">
-      <span><Globe2 v-if="server.transport === 'http'" /><SquareTerminal v-else />{{ label(server) }}</span>
+      <span><Plug />{{ label(server) }}</span>
       <small>r{{ server.revision }}</small>
       <button class="enable" role="switch" :aria-checked="server.enabled" aria-label="启用服务" :disabled="locked" @click="open('toggle')">
         {{ server.enabled ? '已启用' : '已停用' }}<i />
@@ -106,6 +106,7 @@ async function submit() {
     </div>
     <h2 :title="server.name">{{ server.name }}</h2>
     <div class="address"><span :title="target(server)">{{ target(server) }}</span>
+      <button class="icon-button" title="删除服务" aria-label="删除服务" :disabled="locked || !references" @click="references?.length ? tab = 'refs' : open('remove')"><Trash2 /></button>
       <button class="icon-button" title="编辑服务" aria-label="编辑服务" :disabled="locked" @click="emit('edit')"><Pencil /></button>
     </div>
     <div class="actions">
@@ -139,9 +140,10 @@ async function submit() {
       <template v-else-if="tab === 'refs'">
         <div v-if="refsError" class="state" role="alert">{{ refsError }}<button class="inline-link" @click="emit('reload')">重试</button></div>
         <div v-else-if="!references" class="state">正在查询引用…</div>
-        <div v-else-if="!references.length" class="blank"><Unplug /><strong>暂无智能体引用</strong><p>保存目录不会自动向智能体授权。</p></div>
+        <div v-else-if="!references.length" class="blank"><Unplug /><strong>暂无智能体引用</strong><p></p></div>
+        <p v-if="references?.length" class="note">删除前请先解除以下授权。</p>
         <RouterLink v-for="r in references" :key="r.agent_id + '/' + r.tool_name" class="reference" :to="{ name: 'agent', params: { id: r.agent_id } }">
-          <span>{{ r.tool_name }}<small>智能体 · {{ r.agent_id }}</small></span>{{ states[r.state] }}<ArrowUpRight />
+          <span>{{ r.agent_name }}<small>{{ r.tool_name }}</small></span>{{ states[r.state] }}<ArrowUpRight />
         </RouterLink>
       </template>
       <template v-else>
@@ -154,9 +156,7 @@ async function submit() {
         </dl>
         <div class="buttons">
           <button class="pill" :disabled="locked" @click="emit('edit')"><Pencil />编辑配置</button>
-          <button class="remove" :disabled="locked || !references || !!references.length" @click="open('remove')"><Trash2 />删除服务</button>
         </div>
-        <p v-if="references?.length || refsError" class="note">{{ refsError ? '无法确认引用状态，暂时不可删除。' : '请先解除所有智能体引用，再删除服务。' }}</p>
       </template>
     </div>
     <ToolTrial v-if="trial" ref="dialog" :server="server" :tool="trial" @close="trial = undefined" @reload="emit('reload')" />
@@ -173,7 +173,7 @@ async function submit() {
             <p v-if="!preview.tool_count" class="note">远端没有返回工具。</p>
           </div>
           <p v-if="affected" class="warning">{{ affected }} 条智能体引用需要复核。</p>
-          <p class="note">保存时会重新发现工具。新增工具不会自动授权，定义变化后需重新确认引用。</p>
+          <p class="note">新增工具需单独授权。</p>
         </template>
       </template>
       <p v-else-if="action === 'remove'" class="note">将删除服务配置和 {{ server.tools.length }} 个工具定义。远端服务不会被删除。</p>

@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { Button as TButton } from 'tdesign-vue-next'
-import { ArrowLeft, ArrowUpRight, ChevronRight, Globe2, ListFilter, Plus, RefreshCw, Search, SquareTerminal } from '@lucide/vue'
+import { ArrowLeft, ArrowUpRight, ChevronRight, Plug, ListFilter, Plus, RefreshCw, Search } from '@lucide/vue'
 import type { Server, ServerConfig } from '@agent-studio/sdk/mcp'
 import ServerForm from './ServerForm.vue'
 import ServerPanel from './ServerPanel.vue'
@@ -54,15 +54,12 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', unload))
     <div v-if="listError" class="state" role="alert">{{ listError }}<button class="inline-link" @click="load()">重新加载</button></div>
     <div v-else-if="loading && !items.length" class="state" role="status">正在读取服务…</div>
     <section v-else-if="!items.length" class="welcome">
-      <div class="connect" aria-hidden="true">
-        <div class="stamp terminal"><SquareTerminal /></div><i></i>
-        <div class="stamp cloud"><Globe2 /></div>
-      </div>
+      <span class="resource-icon connect"><Plug /></span>
       <h2>连接第一个服务</h2>
       <p>接入本地或远程 MCP 服务，在这里发现和试调工具。</p>
       <div class="examples">
         <button v-for="s in starters" :key="s.transport" @click="editing = { preset: s }">
-          <div class="stamp" :class="s.transport === 'http' ? 'cloud' : 'terminal'"><Globe2 v-if="s.transport === 'http'" /><SquareTerminal v-else /></div>
+          <div class="resource-icon"><Plug /></div>
           <span><strong>{{ s.name }}</strong><small>{{ label(s) }}</small></span><ArrowUpRight />
         </button>
       </div>
@@ -80,7 +77,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', unload))
         </div>
         <div class="list">
           <button v-for="s in matches" :key="s.id" class="entry" :aria-pressed="active === s.id" @click="select(s.id)">
-            <span class="stamp" :class="s.transport === 'http' ? 'cloud' : 'terminal'"><Globe2 v-if="s.transport === 'http'" /><SquareTerminal v-else /></span>
+            <span class="resource-icon"><Plug /></span>
             <span class="summary"><strong>{{ s.name }}</strong>
               <small><i :class="{ live: s.enabled && s.discovered_at, bad: s.enabled && s.last_error }" />{{ status(s) }} <b>·</b> {{ s.tool_count }} 个工具</small>
             </span><ChevronRight class="drill" />
@@ -113,17 +110,8 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', unload))
 .entry i { margin-left: 0; width: 6px; height: 6px }
 .entry i.bad { background: #c47b29 }
 .entry b { margin-inline: 2px; font-weight: 400 }
-.stamp { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; flex: none }
-.stamp svg { width: 21px; height: 21px }
-.terminal { color: #6652b8; background: linear-gradient(145deg, #efedfe, #e3dffa) }
-.cloud { color: #147866; background: linear-gradient(145deg, #e5f7f2, #d4eee7) }
 .welcome { text-align: center; margin: auto; padding-block: 36px 14vh; max-width: 100% }
-.connect { display: flex; align-items: center; justify-content: center; margin: 0 auto 28px; width: 100%; height: 98px; position: relative; isolation: isolate }
-.connect:before { content: ''; position: absolute; inset: -26px 0; background: radial-gradient(#d7d6dc .85px, transparent 1px) center / 12px 12px; mask-image: radial-gradient(ellipse, black 10%, transparent 68%); z-index: -1 }
-.connect .stamp { width: 67px; height: 67px; border-radius: 20px; transform: rotate(-10deg); box-shadow: 0 4px 0 #dcd5f6, inset 0 0 0 1px #8776d214 }
-.connect .cloud { transform: rotate(10deg); box-shadow: 0 4px 0 #c2e5dc, inset 0 0 0 1px #197f6814 }
-.connect .stamp svg { width: 36px; height: 36px; stroke-width: 1.65 }
-.connect i { display: block; width: 5px; height: 5px; background: #8d9da0; margin: 0 40px; border-radius: 50%; box-shadow: -14px 0 #aba2d2, 14px 0 #7fb9ac }
+.connect { width: 48px; height: 48px; margin-bottom: 18px }
 .welcome h2 { font-size: 24px; font-weight: 600; letter-spacing: -.03em; margin: 0 0 8px }
 .welcome p { color: var(--secondary); line-height: 1.8; text-wrap: balance }
 .examples { display: flex; justify-content: center; flex-wrap: wrap; margin: 30px auto 0; gap: 12px }

@@ -2,9 +2,10 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Button as TButton } from 'tdesign-vue-next'
-import { ArrowLeft, BookOpen, Check, ChevronDown, ChevronRight, Copy, FileCode2, Files, ListFilter, Plus, RefreshCw, Search } from '@lucide/vue'
+import { ArrowLeft, BookOpen, Check, ChevronDown, ChevronRight, Copy, FileCode2, Files, History, Trash2, ListFilter, Plus, RefreshCw, Search } from '@lucide/vue'
 import { followSkillLink, markdown } from './skillMarkdown'
-import { getSkill, listSkillDrafts, setSkillEnabled, type Skill, type SkillDetail, type SkillDraftSummary } from '@agent-studio/sdk/skills'
+import SkillHistory from './SkillHistory.vue'
+import { discardDraft, getSkill, listSkillDrafts, setSkillEnabled, type Skill, type SkillDetail, type SkillDraftSummary } from '@agent-studio/sdk/skills'
 import Modal from '../../components/Modal.vue'
 import { useCopy } from '../editor/useCopy'
 import ImportSkill from './ImportSkill.vue'
@@ -37,6 +38,34 @@ function edit(draft?: SkillDraftSummary, from?: string) {
   void router.push({ name: 'skill-editor', query: draft ? { draft: draft.id } : { from } })
 }
 const filtered = computed(() => matches.value.filter(v => status.value === 'all' || (status.value !== 'draft' && v.enabled === (status.value === 'active'))))
+// 默认每个技能显示最新匹配版本，仍可从历史记录直接打开原文。
+const entries = computed(() => {
+  const seen = new Map<string, Skill>()
+  for (const v of filtered.value) if (!seen.has(v.name) || v.id === route.query.version) seen.set(v.name, v)
+  return [...seen.values()]
+})
+const history = ref<Skill>()
+const removing = ref(false)
+const discarded = ref<SkillDraftSummary>()
+async function discard() {
+  if (!discarded.value || saving.value) return
+  saving.value = true
+  try {
+    await discardDraft(discarded.value)
+    discarded.value = undefined
+    await loadDrafts()
+  } catch { toggleError.value = '草稿可能已变化，请刷新后重试' }
+  finally { saving.value = false }
+}
+function removed() {
+  const name = history.value?.name
+  history.value = undefined
+  void Promise.all([load(), loadDrafts()]).then(() => {
+    const next = filtered.value.find(v => v.name === name)
+    if (next) select(next.id)
+    else { mobileDetail.value = false; void router.replace({ name: 'skills' }) }
+  })
+}
 const selected = computed(() => filtered.value.find(v => v.id === route.query.version) ?? filtered.value[0])
 const detail = ref<SkillDetail>()
 const importing = ref(false)
@@ -117,7 +146,7 @@ function follow(event: MouseEvent) {
 <template>
   <main class="page library" :class="{ inspecting: mobileDetail && selected }">
     <header class="page-title">
-      <h1>技能</h1><span class="total">{{ items.length + drafts.length }}</span>
+      <h1>技能</h1><span class="total">{{ new Set(items.map(v => v.name)).size + drafts.length }}</span>
       <button class="push icon-button" title="刷新" aria-label="刷新技能" :disabled="loading" @click="load(); loadDrafts()"><RefreshCw /></button>
       <TButton theme="default" @click="uploading = true">导入技能</TButton>
       <TButton @click="edit()"><Plus />新建技能</TButton>
@@ -134,13 +163,15 @@ function follow(event: MouseEvent) {
           </label>
         </div>
         <div class="list">
-          <button v-for="d in visibleDrafts" :key="d.id" class="entry" @click="edit(d)">
-            <SkillMark :name="d.name" />
+          <div v-for="d in visibleDrafts" :key="d.id" class="draft-entry">
+          <button class="entry" @click="edit(d)">
+            <SkillMark />
             <span><strong>{{ d.name }}</strong><small><b>草稿</b>{{ date.format(new Date(d.updated_at)) }} 编辑</small></span>
-            <ChevronRight class="push" />
           </button>
-          <button v-for="v in filtered" :key="v.id" class="entry" :aria-pressed="v.id === selected?.id" @click="select(v.id)">
-            <SkillMark :name="v.name" />
+          <button class="icon-button" :aria-label="'删除草稿 ' + d.name" title="删除草稿" @click="discarded = d; toggleError = ''"><Trash2 /></button>
+          </div>
+          <button v-for="v in entries" :key="v.id" class="entry" :aria-pressed="v.id === selected?.id" @click="select(v.id)">
+            <SkillMark />
             <span><strong>{{ v.name }}</strong><span class="excerpt">{{ v.description }}</span>
               <small>v{{ v.version }} <i :class="{ live: v.enabled }" />{{ v.enabled ? '已启用' : '已停用' }}</small>
             </span><ChevronRight class="drill" />
@@ -158,7 +189,10 @@ function follow(event: MouseEvent) {
               @click="confirming = selected; toggleError = ''">{{ detail.enabled ? '已启用' : '已停用' }}<i /></button>
             <button class="revise" @click="edit(existing, detail.id)">{{ existing ? '继续编辑' : '编辑新版' }}</button>
           </div>
-          <h2>{{ detail.name }}</h2>
+          <div class="heading"><h2>{{ detail.name }}</h2>
+            <button class="past push" @click="removing = false; history = detail"><History />版本历史</button>
+            <button class="icon-button" aria-label="删除技能" title="删除技能" @click="removing = true; history = detail"><Trash2 /></button>
+          </div>
           <p class="intro">{{ detail.description }}</p>
           <div v-if="detail.required_tools.length || detail.optional_tools.length" class="dependencies">
             <span v-if="detail.required_tools.length">必需 · {{ detail.required_tools.join('、') }}</span>
@@ -186,9 +220,17 @@ function follow(event: MouseEvent) {
     <UploadSkill v-if="uploading" :drafts="drafts" :versions="items" @close="uploading = false"
       @legacy="uploading = false; importing = true" @edit="edit($event)" />
     <ImportSkill v-if="importing" @close="importing = false" @imported="imported" />
+    <SkillHistory v-if="history" :initial="history" :removing="removing" @close="history = undefined"
+      @removed="removed" @view="history = undefined; query = ''; status = 'all'; select($event)" />
+    <Modal v-if="discarded" title="删除草稿？" :busy="saving" @close="discarded = undefined">
+      <p>「{{ discarded.name }}」的草稿将永久删除，已发布版本不受影响。</p>
+      <p v-if="toggleError" role="alert" class="problem-text">{{ toggleError }}</p>
+      <footer><TButton theme="default" :disabled="saving" @click="discarded = undefined">取消</TButton>
+        <TButton theme="danger" :loading="saving" @click="discard">确认删除</TButton></footer>
+    </Modal>
     <Modal v-if="confirming" :title="confirming.enabled ? '停用这个版本？' : '启用这个版本？'" :busy="saving" @close="confirming = undefined">
       <strong>{{ confirming.name }} · v{{ confirming.version }}</strong>
-      <p class="intro">{{ confirming.enabled ? '所有绑定此版本的智能体都会受到影响。已有绑定将保留，新一轮对话无法使用此版本。' : '绑定此版本且满足工具依赖的智能体可以重新使用它。' }}</p>
+      <p class="intro">{{ confirming.enabled ? '保留已有绑定，下一轮对话起停用。' : '下一轮对话起生效。' }}</p>
       <p v-if="toggleError" class="problem-text" role="alert">{{ toggleError }}</p>
       <footer><TButton theme="default" :disabled="saving" @click="confirming = undefined">取消</TButton>
         <TButton :theme="confirming.enabled ? 'danger' : 'primary'" :loading="saving" @click="toggle">{{ confirming.enabled ? '确认停用' : '确认启用' }}</TButton></footer>
@@ -200,7 +242,14 @@ function follow(event: MouseEvent) {
 <style scoped>
 .draft-state { align-items: center; padding-top: 15vh; color: var(--muted); gap: 12px }
 .entry b { color: #98621b; font-weight: 500; margin-right: 5px }
-.entry .push { align-self: center; color: var(--muted) }
+.draft-entry, .heading, .past { display: flex; align-items: center; gap: 7px }
+.draft-entry .entry { min-width: 0 }
+.draft-entry .icon-button, .heading button { color: var(--secondary); flex: none }
+.past { font-size: 13px; padding: 7px; border-radius: 8px }
+.past:hover { background: var(--hover) }
+.past svg { width: 15px; height: 15px }
+.heading h2 { min-width: 0 }
+@media(max-width: 540px) { .heading { flex-wrap: wrap } .heading h2 { width: 100% } .past { margin-left: 0 } }
 .revise { background: var(--hover); padding: 7px 10px; border-radius: 9px; color: var(--ink); font-weight: 550 }
 .dependencies { display: flex; gap: 5px 20px; flex-wrap: wrap; font-size: 12px; color: var(--secondary); margin-bottom: 12px; overflow-wrap: anywhere }
 @media(max-width: 490px) {

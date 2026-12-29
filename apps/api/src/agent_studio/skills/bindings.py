@@ -4,18 +4,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_studio.skills.models import SkillVersion, SkillVersionPolicy
-from agent_studio.tools import get_available_tools
 
 
 class SkillBindingError(Exception):
     """Agent 技能绑定配置无效。"""
 
 
-# 只查绑定校验需要的字段。缺可选工具允许保存，技能本身不授予工具权限。
+# 编辑草稿允许暂缺工具。批量回退传入实际可用集合，避免误切到不可用的版本。
 async def validate_skill_bindings(
     session: AsyncSession,
     *,
-    agent_id: UUID,
     version_ids: list[UUID],
     available_tools: frozenset[str] | None = None,
     retained: set[UUID] | None = None,
@@ -23,8 +21,6 @@ async def validate_skill_bindings(
     if not version_ids:
         return
 
-    if available_tools is None:
-        available_tools = get_available_tools(agent_id)
     stmt = (
         select(
             SkillVersion.id.label("id"),
@@ -36,10 +32,10 @@ async def validate_skill_bindings(
             SkillVersionPolicy,
             SkillVersionPolicy.version_id == SkillVersion.id,
         )
-        .where(SkillVersion.id.in_(version_ids))
+        .where(SkillVersion.id.in_(version_ids), SkillVersion.deleted_at.is_(None))
         # 固定顺序共享锁定策略，允许同时绑定，让并发停用等到草稿事务结束。
         .order_by(SkillVersionPolicy.version_id)
-        .with_for_update(read=True, of=SkillVersionPolicy)
+        .with_for_update(read=True, of=(SkillVersion, SkillVersionPolicy))
     )
     result = await session.execute(stmt)
     rows = result.mappings().all()
@@ -59,9 +55,9 @@ async def validate_skill_bindings(
         if not row["enabled"] and not retained_version:
             raise SkillBindingError(f"技能 {name} 已停用")
 
-        missing_tools = set(row["required_tools"]) - available_tools
-        if missing_tools and not retained_version:
-            tool_name = sorted(missing_tools)[0]
-            raise SkillBindingError(f"技能 {name} 缺少必需工具 {tool_name}")
+        if available_tools is not None:
+            missing = set(row["required_tools"]) - available_tools
+            if missing:
+                raise SkillBindingError(f"技能 {name} 缺少必需工具 {min(missing)}")
 
         seen_names.add(name)

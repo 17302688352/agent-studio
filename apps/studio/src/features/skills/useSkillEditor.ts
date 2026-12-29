@@ -15,8 +15,6 @@ export function useSkillEditor() {
   const route = useRoute()
   const name = ref('')
   const content = ref(blank())
-  const required = ref('')
-  const optional = ref('')
   const draft = ref<SkillDraft>()
   const fromVersion = ref('')
   const loading = ref(true)
@@ -25,7 +23,7 @@ export function useSkillEditor() {
   const uploading = ref(false)
   const error = ref('')
   const confirming = ref(false)
-  const signature = computed(() => JSON.stringify([name.value, content.value, required.value, optional.value]))
+  const signature = computed(() => JSON.stringify([name.value, content.value]))
   const baseline = ref(signature.value)
   const dirty = computed(() => !loading.value && signature.value !== baseline.value)
   const savedTime = computed(() => draft.value && new Date(draft.value.updated_at)
@@ -56,8 +54,6 @@ export function useSkillEditor() {
           resources: v.resources, required_tools: v.required_tools, optional_tools: v.optional_tools,
         }
       }
-      required.value = content.value.required_tools.join(', ')
-      optional.value = content.value.optional_tools.join(', ')
       baseline.value = signature.value
     } catch {
       failed.value = true
@@ -70,14 +66,13 @@ export function useSkillEditor() {
     void load()
   }, { immediate: true })
 
-  const parse = (text: string) => text.split(/[\s,，]+/).filter(Boolean)
   // 第一次保存将地址替换为可恢复的草稿链接。后续保存携带上次成功写入的 revision。
   async function persist() {
     if (draft.value && !dirty.value) return draft.value
-    const payload = { ...content.value, required_tools: parse(required.value), optional_tools: parse(optional.value) }
+    const payload = content.value
     const saved = draft.value
       ? await updateSkillDraft(draft.value.id, { revision: draft.value.revision, content: payload })
-      : await createSkillDraft({ name: name.value.trim(), content: payload })
+      : await createSkillDraft({ name: name.value.trim(), content: payload, origin: 'editor' })
     draft.value = saved
     name.value = saved.name
     baseline.value = signature.value
@@ -131,6 +126,6 @@ export function useSkillEditor() {
     window.removeEventListener('beforeunload', unload)
     window.removeEventListener('keydown', shortcut)
   })
-  return { name, content, required, optional, draft, fromVersion, dirty, loading, failed, busy, error,
+  return { name, content, draft, fromVersion, dirty, loading, failed, busy, error,
     uploading, confirming, savedTime, load, submit }
 }

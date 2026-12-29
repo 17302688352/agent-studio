@@ -132,7 +132,7 @@ def preview_skill(filename: str, raw: bytes) -> SkillDraftCreate:
     if extra:
         raise ValueError(f"SKILL.md 头部不支持字段 {str(next(iter(extra)))[:80]}，请核对后重新上传")
     try:
-        draft = SkillDraftCreate(name=data.get("name"), content=SkillDraftContent(
+        draft = SkillDraftCreate(origin="upload", name=data.get("name"), content=SkillDraftContent(
             version=data.get("version", "1.0.0"), description=data.get("description"),
             instructions=instructions, resources=files, required_tools=data.get("required_tools", []),
             optional_tools=data.get("optional_tools", []),

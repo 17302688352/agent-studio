@@ -50,28 +50,12 @@ export interface paths {
         get: operations["get_agent_endpoint_api_agents__agent_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** 永久删除智能体及会话 */
+        delete: operations["delete_agent_endpoint_api_agents__agent_id__delete"];
         options?: never;
         head?: never;
         /** 更新 Agent */
         patch: operations["update_agent_endpoint_api_agents__agent_id__patch"];
-        trace?: never;
-    };
-    "/api/agents/{agent_id}/archive": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 归档 Agent */
-        post: operations["archive_agent_endpoint_api_agents__agent_id__archive_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/agents/{agent_id}/debug/stream": {
@@ -416,7 +400,8 @@ export interface paths {
         /** 按修订号保存技能草稿 */
         put: operations["update_draft_api_skills_drafts__draft_id__put"];
         post?: never;
-        delete?: never;
+        /** 按修订号删除技能草稿 */
+        delete: operations["delete_draft_api_skills_drafts__draft_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -433,6 +418,92 @@ export interface paths {
         put?: never;
         /** 发布指定草稿修订 */
         post: operations["publish_draft_api_skills_drafts__draft_id__publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/skills/history/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取技能版本与关联智能体 */
+        get: operations["read_history_api_skills_history__name__get"];
+        put?: never;
+        post?: never;
+        /** 删除整个技能和已确认的草稿 */
+        delete: operations["delete_skill_api_skills_history__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/skills/history/{name}/{vid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 移除未绑定版本 */
+        delete: operations["delete_version_api_skills_history__name___vid__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/skills/history/{name}/{vid}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 将指定版本恢复为可编辑草稿 */
+        post: operations["restore_skill_api_skills_history__name___vid__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/skills/history/{name}/{vid}/switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 切换所选智能体的技能版本 */
+        post: operations["switch_skill_api_skills_history__name___vid__switch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/skills/tool-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出技能可选的工具依赖 */
+        get: operations["tool_options_api_skills_tool_options_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -580,11 +651,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** AgentArchive */
-        AgentArchive: {
-            /** Revision */
-            revision: number;
-        };
         /** AgentCreate */
         AgentCreate: {
             /** Description */
@@ -648,8 +714,6 @@ export interface components {
         };
         /** AgentRead */
         AgentRead: {
-            /** Archived At */
-            archived_at: string | null;
             /**
              * Created At
              * Format: date-time
@@ -877,6 +941,15 @@ export interface components {
             diff: components["schemas"]["CatalogDiff"];
             server: components["schemas"]["ServerDetail"];
         };
+        /** RemoveSkill */
+        RemoveSkill: {
+            /** Draft Id */
+            draft_id?: string | null;
+            /** Revision */
+            revision?: number | null;
+            /** Version Ids */
+            version_ids: string[];
+        };
         /** ReplyDone */
         ReplyDone: {
             /** Finish Reason */
@@ -890,6 +963,13 @@ export interface components {
              */
             type: "done";
             usage?: components["schemas"]["TokenUsage"] | null;
+        };
+        /** RestoreRequest */
+        RestoreRequest: {
+            /** Draft Id */
+            draft_id?: string | null;
+            /** Revision */
+            revision?: number | null;
         };
         Revision: number;
         /**
@@ -1211,6 +1291,12 @@ export interface components {
             content: components["schemas"]["SkillDraftContent"];
             /** Name */
             name: string;
+            /**
+             * Origin
+             * @default editor
+             * @enum {string}
+             */
+            origin: "editor" | "upload";
         };
         /** SkillDraftRead */
         SkillDraftRead: {
@@ -1263,6 +1349,38 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        /** SkillHistory */
+        SkillHistory: {
+            draft: components["schemas"]["SkillDraftSummary"] | null;
+            /** References */
+            references: components["schemas"]["SkillReference"][];
+            /** Versions */
+            versions: components["schemas"]["SkillVersionSummary"][];
+        };
+        /** SkillReference */
+        SkillReference: {
+            /**
+             * Agent Id
+             * Format: uuid
+             */
+            agent_id: string;
+            /** Name */
+            name: string;
+            /** Revision */
+            revision: number;
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
+        };
+        /** SkillToolOption */
+        SkillToolOption: {
+            /** Name */
+            name: string;
+            /** Source */
+            source: string;
+        };
         /** SkillVersionDetail */
         SkillVersionDetail: {
             /**
@@ -1285,6 +1403,8 @@ export interface components {
             name: string;
             /** Optional Tools */
             optional_tools: string[];
+            /** Origin */
+            origin: string;
             /** Required Tools */
             required_tools: string[];
             /** Resources */
@@ -1351,8 +1471,30 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Origin */
+            origin: string;
             /** Version */
             version: string;
+        };
+        /** SwitchAgent */
+        SwitchAgent: {
+            /**
+             * Agent Id
+             * Format: uuid
+             */
+            agent_id: string;
+            /** Revision */
+            revision: number;
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
+        };
+        /** SwitchRequest */
+        SwitchRequest: {
+            /** Agents */
+            agents: components["schemas"]["SwitchAgent"][];
         };
         /** TokenUsage */
         TokenUsage: {
@@ -1401,6 +1543,8 @@ export interface components {
              * Format: uuid
              */
             agent_id: string;
+            /** Agent Name */
+            agent_name: string;
             /**
              * Definition Id
              * Format: uuid
@@ -1670,8 +1814,57 @@ export interface operations {
                     "application/json": components["schemas"]["AgentRead"];
                 };
             };
-            /** @description Agent 不存在或已归档 */
+            /** @description Agent 不存在 */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_agent_endpoint_api_agents__agent_id__delete: {
+        parameters: {
+            query: {
+                revision: number;
+            };
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Agent 不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentError"];
+                };
+            };
+            /** @description Agent 版本冲突 */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1714,60 +1907,7 @@ export interface operations {
                     "application/json": components["schemas"]["AgentRead"];
                 };
             };
-            /** @description Agent 不存在或已归档 */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentError"];
-                };
-            };
-            /** @description Agent 版本冲突 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentError"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    archive_agent_endpoint_api_agents__agent_id__archive_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                agent_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentArchive"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentRead"];
-                };
-            };
-            /** @description Agent 不存在或已归档 */
+            /** @description Agent 不存在 */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1822,7 +1962,7 @@ export interface operations {
                     "text/event-stream": string;
                 };
             };
-            /** @description Agent 不存在或已归档 */
+            /** @description Agent 不存在 */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1880,7 +2020,7 @@ export interface operations {
                     "application/json": components["schemas"]["AgentDraftRead"];
                 };
             };
-            /** @description Agent 不存在或已归档 */
+            /** @description Agent 不存在 */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1924,7 +2064,7 @@ export interface operations {
                     "application/json": components["schemas"]["AgentDraftRead"];
                 };
             };
-            /** @description Agent 不存在或已归档 */
+            /** @description Agent 不存在 */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2007,7 +2147,7 @@ export interface operations {
                     "application/json": components["schemas"]["SessionPage"];
                 };
             };
-            /** @description Agent 不存在或已归档 */
+            /** @description Agent 不存在 */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2051,7 +2191,7 @@ export interface operations {
                     "application/json": components["schemas"]["SessionRead"];
                 };
             };
-            /** @description Agent 不存在或已归档 */
+            /** @description Agent 不存在 */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3449,6 +3589,55 @@ export interface operations {
             };
         };
     };
+    delete_draft_api_skills_drafts__draft_id__delete: {
+        parameters: {
+            query: {
+                revision: number;
+            };
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     publish_draft_api_skills_drafts__draft_id__publish_post: {
         parameters: {
             query?: never;
@@ -3498,6 +3687,298 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_history_api_skills_history__name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillHistory"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_skill_api_skills_history__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveSkill"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_version_api_skills_history__name___vid__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                vid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_skill_api_skills_history__name___vid__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                vid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillDraftRead"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    switch_skill_api_skills_history__name___vid__switch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                vid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SwitchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tool_options_api_skills_tool_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillToolOption"][];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillError"];
                 };
             };
         };

@@ -42,7 +42,7 @@ async def prepare_debug_snapshot(
         result = await get_agent_draft(session, agent_id)
 
         if result is None:
-            raise AgentNotFoundError("Agent 不存在或已归档")
+            raise AgentNotFoundError("Agent 不存在")
 
         if result.revision != revision:
             raise AgentRevisionConflictError("Agent 版本冲突，请刷新后重试")

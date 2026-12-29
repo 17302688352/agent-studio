@@ -35,7 +35,6 @@ const focused = ref(false)
 const text = ref<HTMLTextAreaElement>()
 const showPreview = ref(false)
 const expanded = ref(false)
-const toolPicker = ref<InstanceType<typeof McpBindings>>()
 const editingInfo = ref(false)
 const updating = ref(false)
 const confirmingReset = ref(false)
@@ -117,7 +116,7 @@ onUnmounted(() => {
   <main v-else-if="saved" class="editor" :class="{ focused, 'previewing': showPreview }">
     <header class="editor-bar">
       <RouterLink :to="back" class="icon-button back" aria-label="返回智能体" title="返回智能体"><ArrowLeft /></RouterLink>
-      <AgentIcon :id="id" />
+      <AgentIcon />
       <h1 :aria-label="saved.agent.name">
         <button class="identity" title="编辑基本信息" aria-label="编辑基本信息" :disabled="saving" @click="editingInfo = true">
           <span>{{ saved.agent.name }}</span><Pencil />
@@ -179,10 +178,10 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <McpBindings ref="toolPicker" v-show="!focused" v-model="draft.mcp_tools" :agent="id" :disabled="saving" @refresh="refreshSkills" />
-        <SkillBindings v-show="!focused" v-model="draft.skills" :agent="id" :items="skills" :tools="draft.mcp_tools"
+        <McpBindings v-show="!focused" v-model="draft.mcp_tools" :agent="id" :disabled="saving" @refresh="refreshSkills" />
+        <SkillBindings v-show="!focused" v-model="draft.skills" :agent="id" :items="skills" v-model:tools="draft.mcp_tools"
           :loading="fetchingSkills" :failed="skillsFailed" :disabled="saving"
-          @refresh="refreshSkills" @available="available = $event" @find-tool="toolPicker?.begin($event)" />
+          @refresh="refreshSkills" @available="available = $event" />
         <div v-show="!focused" class="parameters">
           <button class="params-toggle" :aria-expanded="expanded" aria-controls="generation" @click="expanded = !expanded">
             <SlidersHorizontal />生成参数

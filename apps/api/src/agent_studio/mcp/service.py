@@ -7,6 +7,7 @@ from sqlalchemy import delete, func, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent_studio.agents.models import Agent
 from agent_studio.mcp.models import AgentMCPTool, MCPServerRecord, MCPToolRecord
 from agent_studio.mcp.schemas import (
     CatalogDiff, Problem, RefreshResult, ServerCreate, ServerDetail, ServerPage,
@@ -114,12 +115,13 @@ async def references(db: AsyncSession, sid: UUID) -> list[ToolReference]:
     async with db.begin():
         row = await _server(db, sid)
         versions = {t.name: t.definition_id for t in await _tools(db, sid)}
-        bindings = await db.scalars(
-            select(AgentMCPTool).where(AgentMCPTool.server_id == sid)
+        bindings = await db.execute(
+            select(AgentMCPTool, Agent.name).join(Agent, Agent.id == AgentMCPTool.agent_id)
+            .where(AgentMCPTool.server_id == sid)
             .order_by(AgentMCPTool.agent_id, AgentMCPTool.tool_name)
         )
         result = []
-        for ref in bindings:
+        for ref, agent_name in bindings:
             if ref.tool_name not in versions:
                 state = "removed"
             elif versions[ref.tool_name] != ref.definition_id:
@@ -131,6 +133,7 @@ async def references(db: AsyncSession, sid: UUID) -> list[ToolReference]:
             else:
                 state = "current"
             result.append(ToolReference(
+                agent_name=agent_name,
                 agent_id=ref.agent_id, tool_name=ref.tool_name, definition_id=ref.definition_id, state=state,
             ))
         return result

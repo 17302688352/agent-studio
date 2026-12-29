@@ -8,7 +8,6 @@ import RunTimeline from './RunTimeline.vue'
 import { useCopy } from './useCopy'
 
 const props = defineProps<{
-  id: string
   name: string
   phase: string
   revision?: number
@@ -33,7 +32,7 @@ const usage = computed(() => props.result?.usage)
 <template>
   <article>
     <header>
-      <AgentIcon :id="id" /><strong>{{ name }}</strong>
+      <AgentIcon /><strong>{{ name }}</strong>
       <span v-if="revision">r{{ revision }}</span>
       <button v-if="answer && phase !== 'streaming'" class="copy push" aria-label="复制回答" title="复制回答" @click="copy(answer)">
         {{ feedback }}<Check v-if="feedback === '已复制'" /><Copy v-else />

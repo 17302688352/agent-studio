@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -47,6 +47,7 @@ class SkillPackage(ParsedSkill):
 
 
 class SkillVersionSummary(BaseModel):
+    origin: str
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
@@ -165,6 +166,7 @@ class SkillDraftContent(BaseModel):
 
 
 class SkillDraftCreate(BaseModel):
+    origin: Literal["editor", "upload"] = "editor"
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(max_length=64, pattern=SKILL_NAME_PATTERN)
@@ -192,3 +194,41 @@ class SkillDraftSummary(BaseModel):
 
 class SkillDraftRead(SkillDraftSummary):
     content: SkillDraftContent
+
+
+class SkillReference(BaseModel):
+    agent_id: UUID
+    name: str
+    revision: int
+    version_id: UUID
+
+
+class SkillHistory(BaseModel):
+    versions: list[SkillVersionSummary]
+    references: list[SkillReference]
+    draft: SkillDraftSummary | None
+
+
+class SwitchAgent(SkillDraftRevision):
+    agent_id: UUID
+    version_id: UUID
+
+
+class SwitchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agents: list[SwitchAgent] = Field(min_length=1, max_length=100)
+
+
+class RestoreRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    draft_id: UUID | None = None
+    revision: int | None = Field(None, ge=1, strict=True)
+
+
+class RemoveSkill(RestoreRequest):
+    version_ids: list[UUID] = Field(min_length=1)
+
+
+class SkillToolOption(BaseModel):
+    name: str
+    source: str
