@@ -56,6 +56,8 @@ class KnowledgeIndex(Base):
     chunk_overlap: Mapped[int]
     embedding_model: Mapped[str] = mapped_column(String(160))
     dimensions: Mapped[int]
+    # 旧版缺少可验证的输入摘要，不能当作本次构建的幂等命中。
+    snapshot_digest: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -133,3 +135,4 @@ class KnowledgeChunk(Base):
     source_lines: Mapped[list[Range[int]]] = mapped_column(INT4MULTIRANGE)
     dimensions: Mapped[int]
     embedding: Mapped[list[float]] = mapped_column(VECTOR())
+    embedding_key: Mapped[str | None] = mapped_column(String(64), index=True)

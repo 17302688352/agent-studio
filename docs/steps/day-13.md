@@ -2,7 +2,7 @@
 
 [实战计划](../../agent-studio-v1-plan.md) · [进度](../progress.md) · [D12 评测基线](day-12.md#split)
 
-**13.1 已确认，[13.2](#chunking) 已验收，待确认。** 预算 6～8 小时。D13 先验证入库与检索基础，D14 再把检索结果交给 Agent。
+**13.2 已确认，[13.3](#ingest) 已验收，待确认。** 预算 6～8 小时。D13 先验证入库与检索基础，D14 再把检索结果交给 Agent。
 
 | 步骤 | 交付与验收 | 预计 |
 | --- | --- | --- |
@@ -110,3 +110,64 @@ uv run --directory apps/api --locked python -m scripts.vite_chunks --strategy he
 ```
 
 实测 9 份原文 × 14 种配置共 126 次文档切分，检查长度上限、序号、全文非空内容无遗漏、行号对应、重叠上限、围栏代码保留。另用内存样本核对 CRLF、BOM、中文长行、嵌套标题、注释、空文档和非法参数。Ruff 检查通过。热重载后 8200 超时，无活动 Turn 时重启开发 API，8200/health、5176/health 与 5176/api/agents 均恢复 200。
+
+<a id="ingest"></a>
+
+## 13.3 · 批量 Embedding、增量变更和原子入库
+
+**结论**　开发库已保留「Vite 依赖升级」r1。242 个带引用的片段只有 183 种向量输入。保留每个片段的来源，只计算一次相同输入。13.4 的 Studio 与 API 可以直接使用这套数据。
+
+[业务服务](../../apps/api/src/agent_studio/knowledge/ingest.py) · [方舟调度](../../apps/api/src/agent_studio/knowledge/embedding.py) · [迁移](../../apps/api/migrations/versions/3fd463315abb_knowledge_snapshot_and_embedding_keys.py) · [导入入口](../../apps/api/scripts/vite_import.py)
+
+### 从一次请求看执行顺序
+
+1. 示例入口仅按 12.1 清单读取已验摘要的 9 份原文，不读取问题、答案或留出集。单独用短事务和事务级 advisory lock 初始化示例库。新建只插入 name、description，避免 ORM 默认插入 deleted_at 触发列权限错误。示例库与索引的生命周期独立，首次构建失败时可留下空库并重试。
+2. 业务入口 `KnowledgeIngestor.apply(base_id, expected_revision=..., upserts=..., remove=..., config=...)` 接收变更集。按稳定的 source_key 新增或替换，remove 明确删除来源，未提到的文档保持不动。拒绝同一键既上传又移除。删除最后一份文档会提交一个空索引，读端始终按最新 revision 选取，不能因无结果回退到旧索引。
+3. 同一服务实例内用每库一把 asyncio.Lock 合并重复工作的时间窗口。短读会话取当前 revision 与对应原文后关闭。在事务外合并并按来源键排序，清洗、切分、计算两级摘要，文档到达顺序不影响结果。
+4. `snapshot_digest` 包含切分配置、模型、维度、来源元数据、正文摘要、片段输入键、标题路径和原文行范围。目标与最新版本相同，最终锁内复核后直接返回该版本，重放时即使调用方仍带旧修订号也可安全返回。目标不同且旧 revision 过期则停止。只和最新版比较，否则恢复到历史内容时会错误跳过本次状态变化。
+5. `embedding_key` 按端点与实际请求体计算，包括模型、指令、维度和片段正文，不含凭据、文档 ID 或行号。标题路径单独存储，只有实际放入模型输入的文字才影响向量。批内先按键去重。再按 512 个键一批，在同库、同模型、同维度的历史索引查可复用向量，旧行没有键时跳过。恢复已删除的内容也能命中历史。同一键可对应多个片段，查询仍需按 index_id 隔离，不能跨版本混搜。
+6. 关闭读会话后向方舟发送缺失的输入。沿用 D02 的 multimodal 请求格式，每次发送一段独立文本，批量调度由应用完成。固定数量的 TaskGroup 工作者共享迭代器。并发许可限制同时在途的请求数，单调时钟控制发送间隔。默认 4 个许可、至少 0.2 秒启动间隔，首次请求与重试共享限制。并发批次应复用同一 ArkEmbedder 和 AsyncClient，客户端由外层关闭。
+7. HTTP 408、429、5xx、网络故障和超时最多重试两次，退避 0.5、1 秒，等待时释放并发名额。429 读取整数秒 Retry-After 并设置实例冷却；超过配置时限则当前请求不再重试。401、403、其他非暂时性错误、错误维度与零向量快速失败。按输入键收集结果，乱序完成不影响来源。失败时 TaskGroup 取消并等待其他工作者，外部取消继续向上传播。
+8. 所有向量就绪后，独立写事务先锁知识库行，再用单独的 SELECT 读取最新 revision。等待期间若已有同目标版本，则复用；若是其他更新，则报告 RevisionConflict。只为新版本插入索引、文档与片段。每 100 片一批写入，全部共用一个事务。flush 取得主键，事务退出成功才提交。任何写入错误都回滚完整版本。
+
+### 验收与复现
+
+从仓库根目录执行。需要双库先在 13.1 的版本上，隔离库执行 upgrade、downgrade -1、upgrade 和 check。开发库仅执行 upgrade 和 check。两库当前均为 3fd463315abb，无模型漂移。迁移新增两列及向量键索引，studio_app 获得相应列的 INSERT 权限，未放开历史记录的更新或删除。
+
+```powershell
+uv run --directory apps/api --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio upgrade head
+uv run --directory apps/api --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio check
+uv run --directory apps/api --locked python -m scripts.vite_import
+```
+
+重复运行最后一条会按清单合并原文。开发库基线未变化时无模型请求，有变更时会使用已配置的方舟额度。不要用它覆盖自己编辑过的同来源材料。初始基线使用 heading 500/0、doubao-embedding-vision-251215、1024 维。
+
+| 真实环境场景 | 结果 |
+| --- | --- |
+| 首次导入开发库 | 38.55 秒，9 文档 242 片段，183 次请求无重试，峰值在途 3，22,249 Token |
+| 重新运行入口 | 同一个 r1 和索引 UUID，0.15 秒，0 请求 |
+| 读回验证 | 逐片核对内容、标题、行号、键、向量长度及同键向量一致性。以 Vite 7 迁移首片查余弦距离，首条为自身 0.0 |
+| 隔离库增量 | 两文档首次 2 请求 166 Token，重排后重导 0 次，改一份 1 次 194 Token，删除、恢复均 0 次，旧版原文可读 |
+| 同库三路并发 | 两份样例文档共 2 请求 166 Token，只建一版。两个独立服务同时发布不同元数据时确认两个锁等待，一个成功，一个版本冲突 |
+| 失败与清理 | SQL 写入故障回滚，旧版保留。删除最后一份后重复操作不增版。临时库四表均归零。开发库最终为 1 库、1 版、9 文档、242 片段 |
+
+本步真实方舟总用量 188 次、22,775 Token。开发库索引 UUID 为 `5747d562-de52-42c2-b707-997dceafdefb`。可以用 DBeaver 复核如下查询。
+
+```sql
+SELECT i.revision, count(DISTINCT c.document_id) AS documents,
+       count(*) AS chunks, count(DISTINCT c.embedding_key) AS unique_inputs,
+       min(vector_dims(c.embedding)) AS min_dim, max(vector_dims(c.embedding)) AS max_dim
+FROM knowledge_indexes i JOIN knowledge_chunks c ON c.index_id = i.id
+WHERE i.id = '5747d562-de52-42c2-b707-997dceafdefb'
+GROUP BY i.revision;
+```
+
+**本地故障注入**　使用 HTTP 测试传输模拟 429 → 503 → 成功、连续超时、401 和错误维度。分别观察到按 1 秒提示冷却、超时共 3 次尝试、401 只发一次、异常向量取消同批任务。两个并发批次配置上限 2 和每秒 10 次，实测峰值 2、最小间隔 0.109 秒，乱序结果与键匹配。另在真实隔离库检查 HTTP 等待期间连接池借出数为 0，取消已启动的两条任务后均退出，第二次片段 INSERT 时注入数据库错误后无残留数据，再次构建成功。以上故障未向真实方舟发送。
+
+**环境**　Ruff 和 git diff --check 通过。Windows 热重载后 8200 超时，确认无活动 Turn 后重启原开发命令。8200/health、5176/health 和 5176/api/agents 均为 200。未修改热重载机制。
+
+### 设计取舍与面试追问
+
+- **为什么同时限制并发和启动速度？** 快请求会快速释放许可，单靠并发数仍可能造成瞬时请求激增。慢请求则可能积压，单靠固定速率也不够。当前限制在共享实例内生效，多进程没有共享全局额度。
+- **数据库回滚能退回模型费用吗？** 不能。已完成的请求可能已计费，尚未提交的向量只在内存中。重试可以复用已提交版本，失败批次里新生成的结果可能重算。不同进程同时构建也可能重复请求，最终行锁只保证发布一致性。
+- **增量做到哪一层？** 当前在输入变更和向量计算层做增量。为了复现旧引用，每次仍读取和重新切分当前全量资料，变更时写入完整快照。数据量增长后再评估独立向量缓存和增量文档映射。删除只影响新版本的可见性，旧版及其向量仍保留。
