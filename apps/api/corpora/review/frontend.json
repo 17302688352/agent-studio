@@ -1,0 +1,408 @@
+{
+  "name": "前端工程规范",
+  "description": "Vue 3 中文指南、eslint-plugin-vue 与 typescript-eslint。聚焦响应式、异步副作用、组件 API、Promise 与类型安全。",
+  "fetched_at": "2026-12-31T11:51:53+00:00",
+  "repositories": {
+    "vue": {
+      "repo": "vuejs-translations/docs-zh-cn",
+      "snapshot": "8913dbccca4c5004f51d2f54c5e1c42e284b7cd9",
+      "snapshot_at": "2026-12-21T13:32:04Z",
+      "license": "CC-BY-4.0 (text only)",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "6f70876b3f5285fed192164cdca75000cb37fa7388285c8e3813b2ea3ea6eff1",
+          "line_count": 163
+        }
+      ]
+    },
+    "eslint-vue": {
+      "repo": "vuejs/eslint-plugin-vue",
+      "snapshot": "cf402f0aaf0c6d9d6752b1d7619775c3525dfa71",
+      "snapshot_at": "2026-12-24T08:39:30Z",
+      "license": "MIT",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "dbbf03317f0101fed5643cd87ca80fb769e358fa4f428445bf2315deeb23a154",
+          "line_count": 21
+        }
+      ]
+    },
+    "ts": {
+      "repo": "typescript-eslint/typescript-eslint",
+      "snapshot": "db3aa81479953913c20c14fcf85b281b9d579030",
+      "snapshot_at": "2026-12-30T07:07:57Z",
+      "license": "MIT",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "2eb5c7a0bba9deb77a98c81bf6b9d3fb1c67118eebf968b6b1a787b3f8928ee0",
+          "line_count": 21
+        }
+      ]
+    }
+  },
+  "documents": [
+    {
+      "id": "vue/essentials/reactivity-fundamentals",
+      "origin": "vue",
+      "title": "Vue 3 · 响应式基础与解构",
+      "path": "src/guide/essentials/reactivity-fundamentals.md",
+      "sha256": "8e2987e29db3502becff10e5cdffd1c42cc688ba9a8e9b83276aaa7b4efcee1e",
+      "line_count": 598
+    },
+    {
+      "id": "vue/essentials/computed",
+      "origin": "vue",
+      "title": "Vue 3 · 计算属性与副作用",
+      "path": "src/guide/essentials/computed.md",
+      "sha256": "52a4897eadde66867ba3618821b7b0bb3cf3b3aca3a233b9c58602c58624f861",
+      "line_count": 383
+    },
+    {
+      "id": "vue/essentials/watchers",
+      "origin": "vue",
+      "title": "Vue 3 · 侦听器时机、清理与取消",
+      "path": "src/guide/essentials/watchers.md",
+      "sha256": "5cf12f1263e655030056f79344dec34f7f537af81553f9a6b8469a0ea9e0a2dd",
+      "line_count": 672
+    },
+    {
+      "id": "vue/essentials/lifecycle",
+      "origin": "vue",
+      "title": "Vue 3 · 生命周期与资源释放",
+      "path": "src/guide/essentials/lifecycle.md",
+      "sha256": "e275b332995de1c538a60d25e5295f938aa4e18704489b091df617cddb1471fd",
+      "line_count": 72
+    },
+    {
+      "id": "vue/essentials/list",
+      "origin": "vue",
+      "title": "Vue 3 · 列表渲染与 key",
+      "path": "src/guide/essentials/list.md",
+      "sha256": "11fa9beb6216617d5221253337403ae91d3df58bdd572435b75f188cefeeeb36",
+      "line_count": 432
+    },
+    {
+      "id": "vue/essentials/template-refs",
+      "origin": "vue",
+      "title": "Vue 3 · 模板引用与组件边界",
+      "path": "src/guide/essentials/template-refs.md",
+      "sha256": "cdc0ade4b597774e38e462eb9cb7444569ff219a6c146ddc231eedad8519094c",
+      "line_count": 348
+    },
+    {
+      "id": "vue/components/props",
+      "origin": "vue",
+      "title": "Vue 3 · Props 单向数据流",
+      "path": "src/guide/components/props.md",
+      "sha256": "761b1efcbbe84975510b88b0f53dec64b3e0d9d2f034987e89c4a670e60f414b",
+      "line_count": 786
+    },
+    {
+      "id": "vue/components/events",
+      "origin": "vue",
+      "title": "Vue 3 · 组件事件声明",
+      "path": "src/guide/components/events.md",
+      "sha256": "f80528b40e8a6d910a6eba6f5302d1e20a4166f65137e8d62aa65e24bd537993",
+      "line_count": 286
+    },
+    {
+      "id": "vue/components/v-model",
+      "origin": "vue",
+      "title": "Vue 3 · 组件双向绑定",
+      "path": "src/guide/components/v-model.md",
+      "sha256": "d2948333f1ea797face148baacac67763492afb1ef46cf0f3dd994a60cd11d8c",
+      "line_count": 610
+    },
+    {
+      "id": "vue/components/provide-inject",
+      "origin": "vue",
+      "title": "Vue 3 · 依赖注入与响应性",
+      "path": "src/guide/components/provide-inject.md",
+      "sha256": "2e3981f4685f0906461182e18bf5a281e8e7738185bbc8fcf041845218e29908",
+      "line_count": 394
+    },
+    {
+      "id": "vue/reusability/composables",
+      "origin": "vue",
+      "title": "Vue 3 · 组合式函数与副作用",
+      "path": "src/guide/reusability/composables.md",
+      "sha256": "a14814d559a6623ace77f5ed3d7660cef7914adf43ec5cb5196b85aa360bd8bd",
+      "line_count": 382
+    },
+    {
+      "id": "vue/best-practices/performance",
+      "origin": "vue",
+      "title": "Vue 3 · 性能优化与大列表",
+      "path": "src/guide/best-practices/performance.md",
+      "sha256": "26cf5eb3516c509c9107c1872198d7f135832b70d1bb9544f26bde3e6b7408c0",
+      "line_count": 220
+    },
+    {
+      "id": "vue/best-practices/security",
+      "origin": "vue",
+      "title": "Vue 3 · 模板与用户输入安全",
+      "path": "src/guide/best-practices/security.md",
+      "sha256": "891cc4b703c586d45345f0409bc6c534f6f5a36db678c6ba28cf1eb23a29da83",
+      "line_count": 183
+    },
+    {
+      "id": "vue/best-practices/accessibility",
+      "origin": "vue",
+      "title": "Vue 3 · 可访问性与焦点管理",
+      "path": "src/guide/best-practices/accessibility.md",
+      "sha256": "7abbb16df74dc5fb05d3096631324e2351a8445e0364f6cf8bedbdf787c47a0c",
+      "line_count": 548
+    },
+    {
+      "id": "vue/scaling-up/testing",
+      "origin": "vue",
+      "title": "Vue 3 · 组件测试与测试边界",
+      "path": "src/guide/scaling-up/testing.md",
+      "sha256": "97f79a12d56c982daa4610f6a2376c9c0d20cfdae3e75f6981843a1d779bef99",
+      "line_count": 457
+    },
+    {
+      "id": "vue/typescript/composition-api",
+      "origin": "vue",
+      "title": "Vue 3 · 组合式 API 类型标注",
+      "path": "src/guide/typescript/composition-api.md",
+      "sha256": "b5485f0611302bb0f18d40fe275c78fa71d1d7f1204b93b60acc1d8dca90d80d",
+      "line_count": 563
+    },
+    {
+      "id": "eslint-vue/no-mutating-props",
+      "origin": "eslint-vue",
+      "title": "ESLint Vue · 禁止直接修改 Props · no-mutating-props",
+      "path": "docs/rules/no-mutating-props.md",
+      "sha256": "dde62841df016bd8efb75e3ab21fa276238cc7db762407d9621ff66f68bca7e2",
+      "line_count": 188
+    },
+    {
+      "id": "eslint-vue/no-async-in-computed-properties",
+      "origin": "eslint-vue",
+      "title": "ESLint Vue · 计算属性中的异步操作 · no-async-in-computed-properties",
+      "path": "docs/rules/no-async-in-computed-properties.md",
+      "sha256": "8bcb562242c46ec32595e0e652b962b00061af8a5524020acf5ce8c22decfcfe",
+      "line_count": 173
+    },
+    {
+      "id": "eslint-vue/no-side-effects-in-computed-properties",
+      "origin": "eslint-vue",
+      "title": "ESLint Vue · 计算属性中的副作用 · no-side-effects-in-computed-properties",
+      "path": "docs/rules/no-side-effects-in-computed-properties.md",
+      "sha256": "5a6d44f88c2b52e007561fa3a6af6d20e477afb846f9531994aafc6b0cb453ca",
+      "line_count": 134
+    },
+    {
+      "id": "eslint-vue/no-use-v-if-with-v-for",
+      "origin": "eslint-vue",
+      "title": "ESLint Vue · 列表与条件渲染 · no-use-v-if-with-v-for",
+      "path": "docs/rules/no-use-v-if-with-v-for.md",
+      "sha256": "c7bbfe97033b84c273547d90c3889e17a576560979c92b0463ac33996eec3b2c",
+      "line_count": 121
+    },
+    {
+      "id": "eslint-vue/require-v-for-key",
+      "origin": "eslint-vue",
+      "title": "ESLint Vue · 列表项缺失 key · require-v-for-key",
+      "path": "docs/rules/require-v-for-key.md",
+      "sha256": "b647fcdd05fbbf0346068a627216442ec7e0373d67e5224204f5f1919774ef7a",
+      "line_count": 73
+    },
+    {
+      "id": "eslint-vue/no-watch-after-await",
+      "origin": "eslint-vue",
+      "title": "ESLint Vue · 异步等待后注册侦听器 · no-watch-after-await",
+      "path": "docs/rules/no-watch-after-await.md",
+      "sha256": "c32edcee54a4b8a6ae3f0b2ba06e6849538c60650bf6b3d39325eff8f0692bc9",
+      "line_count": 86
+    },
+    {
+      "id": "eslint-vue/no-lifecycle-after-await",
+      "origin": "eslint-vue",
+      "title": "ESLint Vue · 异步等待后注册生命周期钩子 · no-lifecycle-after-await",
+      "path": "docs/rules/no-lifecycle-after-await.md",
+      "sha256": "15cb89eb0636539f599e19256264c786df27041d9d1289ff7dbd0f1a043273c7",
+      "line_count": 63
+    },
+    {
+      "id": "eslint-vue/no-ref-as-operand",
+      "origin": "eslint-vue",
+      "title": "ESLint Vue · ref 误用为操作数 · no-ref-as-operand",
+      "path": "docs/rules/no-ref-as-operand.md",
+      "sha256": "9ba7d823c1a98c81367170d3ca10eb0ca1ce187c43247ed41e48666976d95a38",
+      "line_count": 86
+    },
+    {
+      "id": "eslint-vue/no-setup-props-reactivity-loss",
+      "origin": "eslint-vue",
+      "title": "ESLint Vue · setup 中丢失 Props 响应性 · no-setup-props-reactivity-loss",
+      "path": "docs/rules/no-setup-props-reactivity-loss.md",
+      "sha256": "e6f7432864c0567e650fa7470847305c960cca7b961097a62d4cce234d85fcf8",
+      "line_count": 106
+    },
+    {
+      "id": "eslint-vue/no-unused-refs",
+      "origin": "eslint-vue",
+      "title": "ESLint Vue · 无效的模板引用 · no-unused-refs",
+      "path": "docs/rules/no-unused-refs.md",
+      "sha256": "e6212a31e5ac95029a8626e12d885bff04f62ff3b88126db5e2646df0853f9d9",
+      "line_count": 54
+    },
+    {
+      "id": "eslint-vue/no-v-html",
+      "origin": "eslint-vue",
+      "title": "ESLint Vue · 原始 HTML 渲染风险 · no-v-html",
+      "path": "docs/rules/no-v-html.md",
+      "sha256": "50a17b897127eb3733a7abfd77fe74db078e2f3cce1e15afe7dd1e359a055160",
+      "line_count": 82
+    },
+    {
+      "id": "eslint-vue/require-explicit-emits",
+      "origin": "eslint-vue",
+      "title": "ESLint Vue · 显式声明组件事件 · require-explicit-emits",
+      "path": "docs/rules/require-explicit-emits.md",
+      "sha256": "4a96c0551330c080f2343099fc586660c67a6f75707d7a303263b2ce44f284a6",
+      "line_count": 160
+    },
+    {
+      "id": "eslint-vue/return-in-computed-property",
+      "origin": "eslint-vue",
+      "title": "ESLint Vue · 计算属性缺少返回值 · return-in-computed-property",
+      "path": "docs/rules/return-in-computed-property.md",
+      "sha256": "beee703802cdce0bf3c4f1fe82e841d48329b5094b1d7cd5ddf099ac4e3e7ae4",
+      "line_count": 149
+    },
+    {
+      "id": "eslint-vue/valid-v-model",
+      "origin": "eslint-vue",
+      "title": "ESLint Vue · 双向绑定表达式有效性 · valid-v-model",
+      "path": "docs/rules/valid-v-model.md",
+      "sha256": "e8b6ef89f3508d48a4dc00ddb6b2e952d3ae5605db8b37be4498ce0ce3764832",
+      "line_count": 95
+    },
+    {
+      "id": "ts/no-floating-promises",
+      "origin": "ts",
+      "title": "TypeScript ESLint · 未处理的 Promise · no-floating-promises",
+      "path": "packages/eslint-plugin/docs/rules/no-floating-promises.mdx",
+      "sha256": "76331b22be7796b54047c67537854b8cfd2b020e09f579d893bb6de0586aeaa0",
+      "line_count": 282
+    },
+    {
+      "id": "ts/no-misused-promises",
+      "origin": "ts",
+      "title": "TypeScript ESLint · Promise 用在错误上下文 · no-misused-promises",
+      "path": "packages/eslint-plugin/docs/rules/no-misused-promises.mdx",
+      "sha256": "a2e6a75c22b58ae557f4c71396d53e93ecdc6fb46eea7bd5c417f4dcdc750235",
+      "line_count": 409
+    },
+    {
+      "id": "ts/await-thenable",
+      "origin": "ts",
+      "title": "TypeScript ESLint · 等待非 Thenable · await-thenable",
+      "path": "packages/eslint-plugin/docs/rules/await-thenable.mdx",
+      "sha256": "2bf009eeec3149ce5360eb16f144ea65f9af582021a6c05f321da01b6e42ca97",
+      "line_count": 218
+    },
+    {
+      "id": "ts/no-explicit-any",
+      "origin": "ts",
+      "title": "TypeScript ESLint · 显式 any · no-explicit-any",
+      "path": "packages/eslint-plugin/docs/rules/no-explicit-any.mdx",
+      "sha256": "232342d70777e23fbf8bc802af5acd54408060f97e970dd4a7630a54a802ec1e",
+      "line_count": 257
+    },
+    {
+      "id": "ts/no-unsafe-assignment",
+      "origin": "ts",
+      "title": "TypeScript ESLint · 不安全赋值 · no-unsafe-assignment",
+      "path": "packages/eslint-plugin/docs/rules/no-unsafe-assignment.mdx",
+      "sha256": "248fa3a73aac42b1ac560a34df5c4df7b741551d8a805fae67bf32c88903c925",
+      "line_count": 101
+    },
+    {
+      "id": "ts/no-unsafe-call",
+      "origin": "ts",
+      "title": "TypeScript ESLint · 不安全调用 · no-unsafe-call",
+      "path": "packages/eslint-plugin/docs/rules/no-unsafe-call.mdx",
+      "sha256": "cd2db7c5b69422df0dae4567b6e2283601123b49b3c4c5b99b7278e9e63b7cdb",
+      "line_count": 120
+    },
+    {
+      "id": "ts/no-unsafe-member-access",
+      "origin": "ts",
+      "title": "TypeScript ESLint · 不安全成员访问 · no-unsafe-member-access",
+      "path": "packages/eslint-plugin/docs/rules/no-unsafe-member-access.mdx",
+      "sha256": "bf30d34759f3f0d4fb42294ba361101f814b9946e6afbdf884124610cad848d7",
+      "line_count": 118
+    },
+    {
+      "id": "ts/no-unsafe-return",
+      "origin": "ts",
+      "title": "TypeScript ESLint · 不安全返回值 · no-unsafe-return",
+      "path": "packages/eslint-plugin/docs/rules/no-unsafe-return.mdx",
+      "sha256": "dc64c9ff0c439fa15682a99aa3537738267b41956c1b59eecc0e4a98933cf1af",
+      "line_count": 141
+    },
+    {
+      "id": "ts/no-non-null-assertion",
+      "origin": "ts",
+      "title": "TypeScript ESLint · 非空断言 · no-non-null-assertion",
+      "path": "packages/eslint-plugin/docs/rules/no-non-null-assertion.mdx",
+      "sha256": "2a5a09488a9a8b39ba9e60190e6ac5247e362cd7056b9cd58fd411f40704aa7d",
+      "line_count": 48
+    },
+    {
+      "id": "ts/no-unnecessary-condition",
+      "origin": "ts",
+      "title": "TypeScript ESLint · 多余的条件判断 · no-unnecessary-condition",
+      "path": "packages/eslint-plugin/docs/rules/no-unnecessary-condition.mdx",
+      "sha256": "238f126549e3893ea7c111ef03e86f7d2daff4ca72c9361836ca62728042d24b",
+      "line_count": 346
+    },
+    {
+      "id": "ts/switch-exhaustiveness-check",
+      "origin": "ts",
+      "title": "TypeScript ESLint · 枚举和联合类型分支遗漏 · switch-exhaustiveness-check",
+      "path": "packages/eslint-plugin/docs/rules/switch-exhaustiveness-check.mdx",
+      "sha256": "7e93895a0744ae593aad84c01defc4a75519f092287070d8a2180a62024b8780",
+      "line_count": 280
+    },
+    {
+      "id": "ts/only-throw-error",
+      "origin": "ts",
+      "title": "TypeScript ESLint · 异常对象类型 · only-throw-error",
+      "path": "packages/eslint-plugin/docs/rules/only-throw-error.mdx",
+      "sha256": "ddbd94fb2a215af95d6c91ed3ebd9d397cc18a7b1a1499d9d6d00ea7938556e8",
+      "line_count": 254
+    },
+    {
+      "id": "ts/use-unknown-in-catch-callback-variable",
+      "origin": "ts",
+      "title": "TypeScript ESLint · Promise 拒绝处理的参数类型 · use-unknown-in-catch-callback-variable",
+      "path": "packages/eslint-plugin/docs/rules/use-unknown-in-catch-callback-variable.mdx",
+      "sha256": "9aa6c26aca60ee5a57104810cebb76a52930ee8eedc4c758a113a43103359933",
+      "line_count": 97
+    },
+    {
+      "id": "ts/no-unnecessary-type-assertion",
+      "origin": "ts",
+      "title": "TypeScript ESLint · 多余的类型断言 · no-unnecessary-type-assertion",
+      "path": "packages/eslint-plugin/docs/rules/no-unnecessary-type-assertion.mdx",
+      "sha256": "07689e824354008d735c839c80d88cc345296822883ce9e2d45a3292d75d9595",
+      "line_count": 102
+    },
+    {
+      "id": "ts/strict-boolean-expressions",
+      "origin": "ts",
+      "title": "TypeScript ESLint · 布尔表达式中的类型风险 · strict-boolean-expressions",
+      "path": "packages/eslint-plugin/docs/rules/strict-boolean-expressions.mdx",
+      "sha256": "054987262a4ea862f0644072f2eb7ab5ac54c5c734289726bade42a168b36c36",
+      "line_count": 192
+    }
+  ]
+}

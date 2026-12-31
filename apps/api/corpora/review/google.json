@@ -1,0 +1,118 @@
+{
+  "name": "Google Code Review 指南",
+  "description": "Google 工程实践的审查者与提交者指南，覆盖审查标准、反馈方式、变更拆分和分歧处理。",
+  "fetched_at": "2026-12-31T11:51:53+00:00",
+  "repositories": {
+    "google": {
+      "repo": "google/eng-practices",
+      "snapshot": "3bb3ec25b3b0199f4940b1aa75f0ac5c5753301c",
+      "snapshot_at": "2024-09-19T05:27:51Z",
+      "license": "CC-BY-3.0",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "11dbf7126ae9794e4a7dc54334f3c82a67efcf22df888d396dc2ed707b2a3f9b",
+          "line_count": 319
+        }
+      ]
+    }
+  },
+  "documents": [
+    {
+      "id": "google/index",
+      "origin": "google",
+      "title": "Google Code Review · 审查流程与角色",
+      "path": "review/index.md",
+      "sha256": "c1f1f98dde14d0bbc501084d6b2288a0c7fde7b2e7268bdb1e5a3b91df26f187",
+      "line_count": 69
+    },
+    {
+      "id": "google/reviewer/index",
+      "origin": "google",
+      "title": "Google Code Review · 审查者指南",
+      "path": "review/reviewer/index.md",
+      "sha256": "06299c5d45d89545f612b5fb3beca928ffe6663ae1db5c028da32d6110121ee1",
+      "line_count": 17
+    },
+    {
+      "id": "google/reviewer/standard",
+      "origin": "google",
+      "title": "Google Code Review · 批准变更的标准",
+      "path": "review/reviewer/standard.md",
+      "sha256": "c37144f9f8880092c3d48cd22a4e4ce30dbdefa4f4b2612a3c37b2a4bd838ae2",
+      "line_count": 113
+    },
+    {
+      "id": "google/reviewer/looking-for",
+      "origin": "google",
+      "title": "Google Code Review · 设计、复杂度、测试与命名",
+      "path": "review/reviewer/looking-for.md",
+      "sha256": "0a6643fc4ce2bc73e4d7a4ac01df694085adf9bd70cb499c5e8645dfd8c1f839",
+      "line_count": 240
+    },
+    {
+      "id": "google/reviewer/navigate",
+      "origin": "google",
+      "title": "Google Code Review · 阅读变更的顺序",
+      "path": "review/reviewer/navigate.md",
+      "sha256": "6742ba45208ef35af6dd5d0a70529ef5f489cfbb96fa673eb5e29f30600007ac",
+      "line_count": 79
+    },
+    {
+      "id": "google/reviewer/speed",
+      "origin": "google",
+      "title": "Google Code Review · 审查响应时间",
+      "path": "review/reviewer/speed.md",
+      "sha256": "06d02508ad748ed983d292d0494d5ed108f85c9482494cdc9ca73738e3767dca",
+      "line_count": 146
+    },
+    {
+      "id": "google/reviewer/comments",
+      "origin": "google",
+      "title": "Google Code Review · 如何写审查意见",
+      "path": "review/reviewer/comments.md",
+      "sha256": "35118ebf2eec64df1f3b26897dcd3b0a575959479d7b7198adf53585efa131eb",
+      "line_count": 98
+    },
+    {
+      "id": "google/reviewer/pushback",
+      "origin": "google",
+      "title": "Google Code Review · 如何处理审查分歧",
+      "path": "review/reviewer/pushback.md",
+      "sha256": "a6eeefeee0f786c57f74b69125605f08eb2d948daed7cce001b4fa56d0f82963",
+      "line_count": 83
+    },
+    {
+      "id": "google/developer/index",
+      "origin": "google",
+      "title": "Google Code Review · 提交者指南",
+      "path": "review/developer/index.md",
+      "sha256": "10421c370a34c711809c100d74e40792131c2da7caa138f1415dd8bf787cbefa",
+      "line_count": 14
+    },
+    {
+      "id": "google/developer/cl-descriptions",
+      "origin": "google",
+      "title": "Google Code Review · 如何描述变更",
+      "path": "review/developer/cl-descriptions.md",
+      "sha256": "f1231472e6769e01558d0d67c54291e5a5a66f0ee798297dd057e78439269675",
+      "line_count": 209
+    },
+    {
+      "id": "google/developer/small-cls",
+      "origin": "google",
+      "title": "Google Code Review · 拆分小型变更",
+      "path": "review/developer/small-cls.md",
+      "sha256": "6bc55ce9a752bbb26df430a55cd12014beee684ed04e94841989ac86558817c9",
+      "line_count": 241
+    },
+    {
+      "id": "google/developer/handling-comments",
+      "origin": "google",
+      "title": "Google Code Review · 如何回应审查意见",
+      "path": "review/developer/handling-comments.md",
+      "sha256": "db3cab260f1778211ddb2405221157f27fb16a98acae7905101fa0bfe5126da9",
+      "line_count": 95
+    }
+  ]
+}

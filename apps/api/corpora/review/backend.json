@@ -1,0 +1,638 @@
+{
+  "name": "Python 异步与后端工程规范",
+  "description": "Python 3.12 asyncio、FastAPI 中文文档及示例、SQLAlchemy 2.0。覆盖取消与并发、请求生命周期、事务和 ORM 加载。",
+  "fetched_at": "2026-12-31T11:51:53+00:00",
+  "repositories": {
+    "python": {
+      "repo": "python/cpython",
+      "snapshot": "096a7a6a5d7683234934428ed877ef5c360c3fa1",
+      "snapshot_at": "2026-12-14T09:29:58Z",
+      "license": "PSF-2.0",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf",
+          "line_count": 279
+        },
+        {
+          "path": "Doc/license.rst",
+          "sha256": "341832873fd316a37927e79385093fbbfd40a467428480835fe435a80cadf4e5",
+          "line_count": 1105
+        }
+      ]
+    },
+    "fastapi": {
+      "repo": "fastapi/fastapi",
+      "snapshot": "0a3e1fb457630be2825290c25cb681d915560c32",
+      "snapshot_at": "2026-12-30T18:52:07Z",
+      "license": "MIT",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "4ec89ffc81485b97fec584b2d4a961032eeffe834453894fd9c1274906cc744e",
+          "line_count": 21
+        },
+        {
+          "path": "docs_src/app_testing/app_a/main.py",
+          "sha256": "799a66ca241638380ba6e08101ed0da161b8635b4938b46fe30beb3694cb8ab0",
+          "line_count": 8
+        },
+        {
+          "path": "docs_src/app_testing/app_a/test_main.py",
+          "sha256": "e7206e066c05dfff12979153ccefe474986f5fc8ca2a55c3e2738ad6ef788af2",
+          "line_count": 11
+        },
+        {
+          "path": "docs_src/app_testing/app_b/main.py",
+          "sha256": "bb5514b0dbea75e676a9447acf428d6a130727fa6a751c865cc302aaf476a053",
+          "line_count": 38
+        },
+        {
+          "path": "docs_src/app_testing/app_b/test_main.py",
+          "sha256": "0983f6ade01f3eee326f77e6c160deb437a67f3907880ee35c68eee5348aa08c",
+          "line_count": 65
+        },
+        {
+          "path": "docs_src/app_testing/tutorial001.py",
+          "sha256": "193b66240f88d01a65bb1bddc43dc1a36cd13b5c43e50a226decfc4f1c0cd775",
+          "line_count": 18
+        },
+        {
+          "path": "docs_src/async_tests/app_a/main.py",
+          "sha256": "f28e4cbedad7a9e0a8f72e6fb71a677c40a01977cf79f238b9e0f6402810e0ce",
+          "line_count": 8
+        },
+        {
+          "path": "docs_src/async_tests/app_a/test_main.py",
+          "sha256": "a129755184f168aaa0f56307f4e43541ca6e5d392a185a3442983400ab3daffb",
+          "line_count": 14
+        },
+        {
+          "path": "docs_src/background_tasks/tutorial001.py",
+          "sha256": "8218ad01272cffb42643773619fe7025bee2d3a826361fe9db4f7cf5db8a8308",
+          "line_count": 15
+        },
+        {
+          "path": "docs_src/background_tasks/tutorial002.py",
+          "sha256": "9550189a7e3385a09d46cf8b636514a610845f4c32ce06ee03d1735999bc2272",
+          "line_count": 26
+        },
+        {
+          "path": "docs_src/body/tutorial001.py",
+          "sha256": "e481030f5b9ceaddc5e1ab2cd7bb36ef415799d457e54fa89f58b93510166a3a",
+          "line_count": 17
+        },
+        {
+          "path": "docs_src/body/tutorial002.py",
+          "sha256": "f866d820fe050d6cfc1db57b6cd398c02f7229088e3a6c1295ee4948b65ec141",
+          "line_count": 21
+        },
+        {
+          "path": "docs_src/body/tutorial003.py",
+          "sha256": "4800cfffa0fc0a62d4c5b9869f434d4eff156e073793bcfba4e1335050076c95",
+          "line_count": 17
+        },
+        {
+          "path": "docs_src/body/tutorial004.py",
+          "sha256": "c8d30be2043035931dba7140f525857311418184574e9c22cdb7f78e70eb7f03",
+          "line_count": 20
+        },
+        {
+          "path": "docs_src/cors/tutorial001.py",
+          "sha256": "145cde24734c8bb5e11184c97596449162e234f5cd770f79e959976bd61877b2",
+          "line_count": 24
+        },
+        {
+          "path": "docs_src/custom_response/tutorial002.py",
+          "sha256": "60017c3ca4ffa4d3edd6b046bb932d73f2ded42dd8e3334fa0d30ba6f5c9623e",
+          "line_count": 18
+        },
+        {
+          "path": "docs_src/custom_response/tutorial003.py",
+          "sha256": "1af26e9e091a5f69dea6c85703bfd49491281f0ffd905ca6aeb6be61fb7ec42e",
+          "line_count": 19
+        },
+        {
+          "path": "docs_src/custom_response/tutorial004.py",
+          "sha256": "71ee3cedadab4feb75c79eedab6cfc9bc62fe980146220fa58199f6b10c38e6d",
+          "line_count": 23
+        },
+        {
+          "path": "docs_src/custom_response/tutorial005.py",
+          "sha256": "69ad204fa756166e8e2a105d752fadf6f86cbdaf5331e904e6ce9c305672dfb9",
+          "line_count": 9
+        },
+        {
+          "path": "docs_src/custom_response/tutorial006.py",
+          "sha256": "3f1bbd64331088196e1c8ca160527d3df03497ec10514f828432b14f48b1d094",
+          "line_count": 9
+        },
+        {
+          "path": "docs_src/custom_response/tutorial006b.py",
+          "sha256": "9dc3e253bb77c8dc59d0b3d9f8593272fd1926227746c984ade2da4ccad045bf",
+          "line_count": 9
+        },
+        {
+          "path": "docs_src/custom_response/tutorial006c.py",
+          "sha256": "f52244116cece2b716798322c13a4028828177dc179802e76d3068fc75d1ab23",
+          "line_count": 9
+        },
+        {
+          "path": "docs_src/custom_response/tutorial007.py",
+          "sha256": "55364469146c6890300e56c280fbdd55ae1514a9f5a7597428621fe605e8afb8",
+          "line_count": 16
+        },
+        {
+          "path": "docs_src/custom_response/tutorial009.py",
+          "sha256": "186849eeceec2bc03691f98381b18d7358296338fda2b3cc45d179750e9556f7",
+          "line_count": 10
+        },
+        {
+          "path": "docs_src/custom_response/tutorial009b.py",
+          "sha256": "9b4827db0dc59b19f9a9a8f3361d10f8b17175097ffa0e68c08f99d6c7e3cfda",
+          "line_count": 10
+        },
+        {
+          "path": "docs_src/custom_response/tutorial009c.py",
+          "sha256": "eeda12578a6d23f09a9b80a92a771f79b47cfd2a283883982a153e5912391366",
+          "line_count": 19
+        },
+        {
+          "path": "docs_src/custom_response/tutorial010.py",
+          "sha256": "3d9166f63d0970ba4c0d2c6c52cbb1a6b2be4602c0ce6878430511405eea204e",
+          "line_count": 9
+        },
+        {
+          "path": "docs_src/dependencies/tutorial001.py",
+          "sha256": "d86dfe481e6e8fc1a90a5be496102bd260c514c73599a7a4655a538a1c7e6647",
+          "line_count": 19
+        },
+        {
+          "path": "docs_src/dependencies/tutorial001_02.py",
+          "sha256": "823aea3f4777d1b4bcc13c946ecff73a85b895766dc503d6a0a2f9eb1ff88583",
+          "line_count": 22
+        },
+        {
+          "path": "docs_src/dependencies/tutorial007.py",
+          "sha256": "f73b07eb2d9caa2225227e8d57fc348f3912a1640ff9dcf3d9f68b3eae8f6508",
+          "line_count": 6
+        },
+        {
+          "path": "docs_src/dependencies/tutorial008.py",
+          "sha256": "439bdc0dd6bdaa08a4d428f41fcfc45d350fc96cd29d451a60c3f7f80b7c365d",
+          "line_count": 27
+        },
+        {
+          "path": "docs_src/dependencies/tutorial008b.py",
+          "sha256": "a401e288a548d12ac72b307f54dc792413896b70db731dec49d65fb08fc6369d",
+          "line_count": 32
+        },
+        {
+          "path": "docs_src/dependencies/tutorial008c.py",
+          "sha256": "6e0ea198f11f19c2812d040d7757e486497f771ec5d0fa9ce03551c879298fe8",
+          "line_count": 29
+        },
+        {
+          "path": "docs_src/dependencies/tutorial008d.py",
+          "sha256": "3b49b4fb2321efaf78def86ca4c11ff6c8aff4690fdaf66953bec49adc90c294",
+          "line_count": 30
+        },
+        {
+          "path": "docs_src/dependencies/tutorial008e.py",
+          "sha256": "8c4681e9ce9cd67c743806f6ffc65d3e6fe9869e1538248e5b52fcc06d7823dc",
+          "line_count": 17
+        },
+        {
+          "path": "docs_src/dependencies/tutorial010.py",
+          "sha256": "ff0c310d621034082022bfee2a5cafa552dc5528422aaa30be109ed4dd40c676",
+          "line_count": 14
+        },
+        {
+          "path": "docs_src/dependencies/tutorial010b.py",
+          "sha256": "bd8cf99991ab74d5677bc893fb2e2ad4b353829ae4fa6d4e9be73bee81d718ab",
+          "line_count": 23
+        },
+        {
+          "path": "docs_src/dependencies/tutorial011.py",
+          "sha256": "70725400f6bdeef3bd6d73fc1dd34d9edc015a74ffdf6d29c8238aaa09d165f2",
+          "line_count": 23
+        },
+        {
+          "path": "docs_src/dependencies/tutorial013.py",
+          "sha256": "8d98a9b2edea3f06d5749e6c8b1eaa7afb7844c1570ab7001352770dc1c84eb2",
+          "line_count": 38
+        },
+        {
+          "path": "docs_src/dependencies/tutorial014.py",
+          "sha256": "d78a92ba4458f8cab7c0ef1837c6d883c0952f67f26b765dec5dc112e166befa",
+          "line_count": 39
+        },
+        {
+          "path": "docs_src/events/github/main.py",
+          "sha256": "355f25d2f72eeea3f2a09020968a68b3d15f9ac35e29466a8629f38430c9d93c",
+          "line_count": 40
+        },
+        {
+          "path": "docs_src/events/tutorial003.py",
+          "sha256": "9eea93386ade43893270e8fbd00bd2da053ea4e1e4eea9e35c65d849e8eaaaf0",
+          "line_count": 28
+        },
+        {
+          "path": "docs_src/handling_errors/tutorial001.py",
+          "sha256": "ae11c344b30574d3ef126de0d05a96b6c9d2466fc7c566e4e8bf989704807b5c",
+          "line_count": 12
+        },
+        {
+          "path": "docs_src/handling_errors/tutorial002.py",
+          "sha256": "c022ef435507bef0a0dcb8c889b8c1a9d0abf48da9b83cb5f626ac5c9c3fd38d",
+          "line_count": 16
+        },
+        {
+          "path": "docs_src/handling_errors/tutorial003.py",
+          "sha256": "6d9cc868c5b98d899b1e199a7ee4ad0f0e914a56a6b265e88e635c05afb9e722",
+          "line_count": 25
+        },
+        {
+          "path": "docs_src/handling_errors/tutorial004.py",
+          "sha256": "441941d2fd7140375ca2b453652cedeea619d2eb1a12dd33cfece168b0973330",
+          "line_count": 26
+        },
+        {
+          "path": "docs_src/handling_errors/tutorial005.py",
+          "sha256": "1bcb5bf2f454c78eb11fea05198da4e0a174c1aebffec21cc321399b9f2d3a41",
+          "line_count": 25
+        },
+        {
+          "path": "docs_src/handling_errors/tutorial006.py",
+          "sha256": "ce86939ebe2b508226de8f01d760dd8e0c34ed6238b526306257c49eb274aa01",
+          "line_count": 28
+        },
+        {
+          "path": "docs_src/query_params_str_validations/tutorial001.py",
+          "sha256": "2b7731e82fe407fc7671fbe318c7b34e8ee4845641059605984d12d952d9bf92",
+          "line_count": 11
+        },
+        {
+          "path": "docs_src/query_params_str_validations/tutorial002.py",
+          "sha256": "2e2cae5a6fe128a779f95956c8757f88ddd86821060a6f13941cfc26c9610e60",
+          "line_count": 13
+        },
+        {
+          "path": "docs_src/query_params_str_validations/tutorial002_non_an.py",
+          "sha256": "e4e66e868ebba9893683a7aba20af83094c565751e663df8a780d0f08357b271",
+          "line_count": 11
+        },
+        {
+          "path": "docs_src/query_params_str_validations/tutorial003.py",
+          "sha256": "c94ab9a267ca951bad9ad2969b0f5aabf4eeee687d7f995a8da74a5ce7725e71",
+          "line_count": 15
+        },
+        {
+          "path": "docs_src/query_params_str_validations/tutorial004.py",
+          "sha256": "0015133df52af9ad8d550f24306e88cc965bf8ad1297c8f99fa4158c1ff04e71",
+          "line_count": 17
+        },
+        {
+          "path": "docs_src/query_params_str_validations/tutorial005.py",
+          "sha256": "607c264e49d76a2cf7f151492904a17f48423efbaaf6e7b0f845ad5605ee8830",
+          "line_count": 13
+        },
+        {
+          "path": "docs_src/query_params_str_validations/tutorial006.py",
+          "sha256": "a2d3a025f2b4864b2d73768ca28058caa18b3bbd276b1706a2d35e835d697a40",
+          "line_count": 13
+        },
+        {
+          "path": "docs_src/query_params_str_validations/tutorial006c.py",
+          "sha256": "c7d8961cea44e552a4a650951821db9df024350c427027c8b70747bc9a3096f3",
+          "line_count": 13
+        },
+        {
+          "path": "docs_src/query_params_str_validations/tutorial007.py",
+          "sha256": "8e79bb50c8a27dde121ab2a677e28cff3dd350292892f9f404cb089797c4c57c",
+          "line_count": 15
+        },
+        {
+          "path": "docs_src/query_params_str_validations/tutorial008.py",
+          "sha256": "3ac8b6fcb5f587b222c83f1c6db01bd22e933d888e13f439d556b528524b9886",
+          "line_count": 22
+        },
+        {
+          "path": "docs_src/query_params_str_validations/tutorial009.py",
+          "sha256": "adb6fd7928dd5e920bf4868a8088317661c4f84ba5ee0edf16ba034f220ad3f0",
+          "line_count": 13
+        },
+        {
+          "path": "docs_src/query_params_str_validations/tutorial010.py",
+          "sha256": "c365909dda8da8a296b5534c9e58f73240a5d30dca46a65bee3b43e5b89748a2",
+          "line_count": 26
+        },
+        {
+          "path": "docs_src/query_params_str_validations/tutorial011.py",
+          "sha256": "7c3e2fba61db5efe50b1fb4487035eee89ca319354ba5cd12288b754061e8e8d",
+          "line_count": 11
+        },
+        {
+          "path": "docs_src/query_params_str_validations/tutorial012.py",
+          "sha256": "4b0ebb050444a27d4257c4c6de2ceec9dce293ae2dcbb49af6ca16d99affcc2a",
+          "line_count": 11
+        },
+        {
+          "path": "docs_src/query_params_str_validations/tutorial013.py",
+          "sha256": "3bbe0bff7b257dfcb8ce3ab88dfc315504d40174fbb13f19a7e8b05f245ac7ca",
+          "line_count": 11
+        },
+        {
+          "path": "docs_src/query_params_str_validations/tutorial014.py",
+          "sha256": "bf9f7d50c110b09f5315c1b7971a511566acc4e8a50b7df8894c9856c6ed40dd",
+          "line_count": 15
+        },
+        {
+          "path": "docs_src/query_params_str_validations/tutorial015.py",
+          "sha256": "359386768e5c88cb8d3a028b482fffbbcbebb7a9d78ffe229222ce9b907f58cf",
+          "line_count": 30
+        },
+        {
+          "path": "docs_src/response_directly/tutorial002.py",
+          "sha256": "3f8847fe8bb068a4f0875c547c17f558459ae22f46e04f669659514d206bb73d",
+          "line_count": 18
+        },
+        {
+          "path": "docs_src/response_model/tutorial001.py",
+          "sha256": "780e13196289168227c3a5b59c063e9637e796c7285347c4d875a5c956f3f599",
+          "line_count": 27
+        },
+        {
+          "path": "docs_src/response_model/tutorial001_01.py",
+          "sha256": "1c543fb76ad6bff0a424fbbdd94e185cb43949970d39aaede0b44d5f5ff57d7e",
+          "line_count": 25
+        },
+        {
+          "path": "docs_src/response_model/tutorial002.py",
+          "sha256": "a370d1428ffcd8a85bb6a7c0ebb9df03b59389a556723319fdcd051963e64895",
+          "line_count": 17
+        },
+        {
+          "path": "docs_src/response_model/tutorial003.py",
+          "sha256": "f0f863999159135b89dcbbc063e57e1c3c693e53c5cae2cfb0f540873525f3ec",
+          "line_count": 24
+        },
+        {
+          "path": "docs_src/response_model/tutorial003_01.py",
+          "sha256": "b42cde7525d1b1877c67fba8a1b99fc68bdc452dbd1a1e5835ed36bc20168ed7",
+          "line_count": 19
+        },
+        {
+          "path": "docs_src/response_model/tutorial003_02.py",
+          "sha256": "2714bf1aaee30d7e73c0e5855d5154079b9bdf39ef13d93800f111370cd2853b",
+          "line_count": 11
+        },
+        {
+          "path": "docs_src/response_model/tutorial003_03.py",
+          "sha256": "a7da6882c20c39f6533c4f926463babc652343a4fe6f54ed9d27cbc36f06faca",
+          "line_count": 9
+        },
+        {
+          "path": "docs_src/response_model/tutorial003_04.py",
+          "sha256": "b2ef95cbeda4aa9e48bfe1e980c3fb0d3329090a72b8dc4865abd38be4b6f05c",
+          "line_count": 11
+        },
+        {
+          "path": "docs_src/response_model/tutorial003_05.py",
+          "sha256": "ebf21a204c0000a19c556b5ec36bb1078f3faed2a245fcf6c5fe453b3ceb50b0",
+          "line_count": 11
+        },
+        {
+          "path": "docs_src/response_model/tutorial004.py",
+          "sha256": "5903bb91bb7c84654e2fda58b13b443df4a6fd1fce9cd3e8c62e6f62a88ac9a1",
+          "line_count": 24
+        },
+        {
+          "path": "docs_src/response_model/tutorial005.py",
+          "sha256": "280e9186c9284cb4155551c05b76c03117e2a2bee4cdffd519d075137f548bb1",
+          "line_count": 37
+        },
+        {
+          "path": "docs_src/response_model/tutorial006.py",
+          "sha256": "8783dd5c462cda961ea0b2f6ed6d3aaac6ca66b6441c5ad3e091c108d9e1cbcd",
+          "line_count": 37
+        }
+      ]
+    },
+    "sqlalchemy": {
+      "repo": "sqlalchemy/sqlalchemy",
+      "snapshot": "da31f2dfc4e3b3a32e14e39eed6c3afa9cf110de",
+      "snapshot_at": "2026-12-30T19:21:09Z",
+      "license": "MIT",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "e862bb5b904fb5513c3e14288d7a25a12eb0ecc7847a0a965d310e9a955e7cb9",
+          "line_count": 19
+        }
+      ]
+    }
+  },
+  "documents": [
+    {
+      "id": "python/asyncio-task",
+      "origin": "python",
+      "title": "Python 3.12 · 协程、任务组、超时与取消",
+      "path": "Doc/library/asyncio-task.rst",
+      "sha256": "409adc864cd750aff89fbb2c34c7d99ab2ff9ee95442afeee9365a8a8afac85e",
+      "line_count": 1393
+    },
+    {
+      "id": "python/asyncio-sync",
+      "origin": "python",
+      "title": "Python 3.12 · 锁、信号量与同步原语",
+      "path": "Doc/library/asyncio-sync.rst",
+      "sha256": "36524be738b0acbbbfb909a1c2f0049492b82cb6f2daa61d3e2e3092b408d3a2",
+      "line_count": 470
+    },
+    {
+      "id": "python/asyncio-queue",
+      "origin": "python",
+      "title": "Python 3.12 · 异步队列与背压",
+      "path": "Doc/library/asyncio-queue.rst",
+      "sha256": "02e41bb2b03dd53da4e3580905f5f9e994427e51d478ea4fc8fe2a6a59ec8f9f",
+      "line_count": 211
+    },
+    {
+      "id": "python/asyncio-dev",
+      "origin": "python",
+      "title": "Python 3.12 · 阻塞调用与协程调试",
+      "path": "Doc/library/asyncio-dev.rst",
+      "sha256": "7b5b152cfc9a2e536affa78a3dfc54cfa1cb454f31c2114e82d96cccb6e47074",
+      "line_count": 252
+    },
+    {
+      "id": "python/asyncio-exceptions",
+      "origin": "python",
+      "title": "Python 3.12 · 取消与超时异常",
+      "path": "Doc/library/asyncio-exceptions.rst",
+      "sha256": "b8463e591b76956ba1c61ef3ffc6f4a09186386cec1457b86842113f4e00ca86",
+      "line_count": 78
+    },
+    {
+      "id": "python/contextvars",
+      "origin": "python",
+      "title": "Python 3.12 · 异步任务的上下文隔离",
+      "path": "Doc/library/contextvars.rst",
+      "sha256": "a146574284fc7ab8180d38e5e8d25f9ad64e88c182680cc9ca8ad42809f1b674",
+      "line_count": 288
+    },
+    {
+      "id": "fastapi/async",
+      "origin": "fastapi",
+      "title": "FastAPI · 并发与异步路由",
+      "path": "docs/zh/docs/async.md",
+      "sha256": "dedbe9a8740b769f7a0bbab8d6e6ace535749f79eba005b33f641b1afe8108b0",
+      "line_count": 444
+    },
+    {
+      "id": "fastapi/tutorial/dependencies/index",
+      "origin": "fastapi",
+      "title": "FastAPI · 依赖注入与复用",
+      "path": "docs/zh/docs/tutorial/dependencies/index.md",
+      "sha256": "480441f352f8ce0e9135caeef28136ac51f1f03d8d030123aa8b3e147e325e5f",
+      "line_count": 250
+    },
+    {
+      "id": "fastapi/tutorial/dependencies/dependencies-with-yield",
+      "origin": "fastapi",
+      "title": "FastAPI · yield 依赖及资源清理",
+      "path": "docs/zh/docs/tutorial/dependencies/dependencies-with-yield.md",
+      "sha256": "0579fcb8e4a53f662495e531fdc71a2d87359b0717814e47d0243fc78e8adf2f",
+      "line_count": 300
+    },
+    {
+      "id": "fastapi/tutorial/handling-errors",
+      "origin": "fastapi",
+      "title": "FastAPI · HTTP 异常与错误响应",
+      "path": "docs/zh/docs/tutorial/handling-errors.md",
+      "sha256": "7b8e71ebe4e9f7f3ed07456405d250356aeac5e6b9960bd395b7a07ad6ed4d55",
+      "line_count": 244
+    },
+    {
+      "id": "fastapi/tutorial/response-model",
+      "origin": "fastapi",
+      "title": "FastAPI · 响应模型与字段过滤",
+      "path": "docs/zh/docs/tutorial/response-model.md",
+      "sha256": "b859f19b964ebd943a005299375093faa24e728a7d08a722f746dd175b743a64",
+      "line_count": 348
+    },
+    {
+      "id": "fastapi/tutorial/body",
+      "origin": "fastapi",
+      "title": "FastAPI · 请求体验证",
+      "path": "docs/zh/docs/tutorial/body.md",
+      "sha256": "e935e988198c6ce17f9881db42f809c659888c25779cf2e663a5dfc023ad9cd2",
+      "line_count": 166
+    },
+    {
+      "id": "fastapi/tutorial/query-params-str-validations",
+      "origin": "fastapi",
+      "title": "FastAPI · 查询参数约束",
+      "path": "docs/zh/docs/tutorial/query-params-str-validations.md",
+      "sha256": "3487139f5ad01b7f3c8fb855e586d69632035afcec7ff365eae7c69a72ee85aa",
+      "line_count": 458
+    },
+    {
+      "id": "fastapi/tutorial/background-tasks",
+      "origin": "fastapi",
+      "title": "FastAPI · 后台任务的适用范围",
+      "path": "docs/zh/docs/tutorial/background-tasks.md",
+      "sha256": "3b603f928f4db0e4c30dcd60c3036161f642490a20f3929add79ca7e91963a5f",
+      "line_count": 84
+    },
+    {
+      "id": "fastapi/tutorial/cors",
+      "origin": "fastapi",
+      "title": "FastAPI · 跨域请求配置",
+      "path": "docs/zh/docs/tutorial/cors.md",
+      "sha256": "8759af4dbaabe054be017e96f3bb5567c49dfd5955e8c2582482b3a4c0d00378",
+      "line_count": 88
+    },
+    {
+      "id": "fastapi/tutorial/testing",
+      "origin": "fastapi",
+      "title": "FastAPI · API 测试",
+      "path": "docs/zh/docs/tutorial/testing.md",
+      "sha256": "f6a99147c900c8b3c70258ae160310e46d1d9156b1efc8c11fa34122e423ab9a",
+      "line_count": 193
+    },
+    {
+      "id": "fastapi/advanced/lifespan",
+      "origin": "fastapi",
+      "title": "FastAPI · 应用生命周期",
+      "path": "docs/zh/docs/advanced/lifespan.md",
+      "sha256": "a131c59730591326ff072e9014065b1da232b5ce8b6d3c9f0e679370d36e3a2a",
+      "line_count": 69
+    },
+    {
+      "id": "fastapi/advanced/custom-response",
+      "origin": "fastapi",
+      "title": "FastAPI · 自定义响应与流式传输",
+      "path": "docs/zh/docs/advanced/custom-response.md",
+      "sha256": "b3afeaf439eb630b7c06327a347494578e2f1167ca7d490ba0d0b1e83fe1e1b9",
+      "line_count": 272
+    },
+    {
+      "id": "fastapi/advanced/async-tests",
+      "origin": "fastapi",
+      "title": "FastAPI · 异步测试",
+      "path": "docs/zh/docs/advanced/async-tests.md",
+      "sha256": "c2e74995ede202dceda0b4fea30af0dca79edbfd90dc06acc91f9641cadba867",
+      "line_count": 99
+    },
+    {
+      "id": "fastapi/advanced/advanced-dependencies",
+      "origin": "fastapi",
+      "title": "FastAPI · 流式响应与依赖释放时机",
+      "path": "docs/zh/docs/advanced/advanced-dependencies.md",
+      "sha256": "ac57d1b7814b166d2a8a6a8d54368873403cb8b09f30e542460a82d05397debd",
+      "line_count": 252
+    },
+    {
+      "id": "sqlalchemy/extensions/asyncio",
+      "origin": "sqlalchemy",
+      "title": "SQLAlchemy 2.0 · 异步会话、并发隔离与隐式 IO",
+      "path": "doc/build/orm/extensions/asyncio.rst",
+      "sha256": "23d93dc4108770e56a8560bdcbc54f52406aad5b2eb412a81237fa727339f329",
+      "line_count": 1188
+    },
+    {
+      "id": "sqlalchemy/session_basics",
+      "origin": "sqlalchemy",
+      "title": "SQLAlchemy 2.0 · 会话生命周期与提交回滚",
+      "path": "doc/build/orm/session_basics.rst",
+      "sha256": "fdaeee879d1c6eac1bd85b351cc19d35a7e8060f2f8eb15d98362fa1a74daed9",
+      "line_count": 1060
+    },
+    {
+      "id": "sqlalchemy/session_transaction",
+      "origin": "sqlalchemy",
+      "title": "SQLAlchemy 2.0 · 事务边界与嵌套事务",
+      "path": "doc/build/orm/session_transaction.rst",
+      "sha256": "b11a8f1eb31b6bf052581ecc6ad14e5fe4a1aa6e2bbfa24cdceb8193d7d0542f",
+      "line_count": 714
+    },
+    {
+      "id": "sqlalchemy/versioning",
+      "origin": "sqlalchemy",
+      "title": "SQLAlchemy 2.0 · 乐观锁与版本计数",
+      "path": "doc/build/orm/versioning.rst",
+      "sha256": "cc3914b932257a7f58f3d593babaf667d02272ba1ca2ed75ccdf07632fc4e0fa",
+      "line_count": 255
+    },
+    {
+      "id": "sqlalchemy/queryguide/relationships",
+      "origin": "sqlalchemy",
+      "title": "SQLAlchemy 2.0 · 关系加载与 N+1 查询",
+      "path": "doc/build/orm/queryguide/relationships.rst",
+      "sha256": "4a46190f2274fff077c2839a97c406322b47381857de1ed200ffac6691598dbf",
+      "line_count": 1215
+    }
+  ]
+}
