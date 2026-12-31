@@ -1,0 +1,27 @@
+.badge { background: var(--hover); margin-top: 3px; font-size: 13px; padding: 2px 8px; border-radius: 7px; color: var(--secondary) }
+.line { display: grid; align-items: center; width: 100%; padding: 14px 12px; gap: 12px; font-size: 13px; color: var(--secondary); text-align: left; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums }
+.line > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.caption { font-size: 12px; padding-block: 10px; color: var(--muted) }
+.item:hover { background: #fafafa }
+.item > svg { color: #96979a; width: 15px }
+.file { display: flex; gap: 13px; align-items: center }
+.label { min-width: 0 }
+.label strong, .label small { display: block; text-overflow: ellipsis; white-space: nowrap; overflow: hidden }
+.label strong { font-size: 14px; color: var(--ink); font-weight: 550 }
+.label small { margin-top: 4px; font-size: 12px; color: var(--muted) }
+.toggle { background: var(--canvas); border-radius: 9px; padding: 3px; display: flex }
+.toggle button { color: var(--secondary); padding: 5px 11px; border-radius: 7px }
+.toggle button[aria-pressed=true] { background: white; color: var(--ink); font-weight: 550; box-shadow: 0 1px 4px #14141e12 }
+form label { display: block; margin-block: 14px 0; font-weight: 500; font-size: 13px; min-width: 0 }
+form input:not([hidden]), form textarea { display: block; width: 100%; border: 1px solid #e1e1e4; border-radius: 8px; padding: 10px 12px; margin-top: 6px; font-size: 14px; font-weight: 400; resize: vertical; color: var(--ink) }
+form input:focus, form textarea:focus { outline: 1px solid #94969b; outline-offset: 0 }
+footer { display: flex; align-items: center; gap: 10px; margin-top: 22px }
+.danger { color: var(--danger); font-size: 13px }
+.warning { overflow-wrap: anywhere; color: var(--secondary); line-height: 1.8 }
+:deep(dialog h2) { overflow-wrap: anywhere; min-width: 0 }
+.problem-text { margin-top: 12px }
+@media (max-width: 700px) {
+  .line { padding-inline: 2px; gap: 8px }
+  .file { gap: 8px }
+  .toggle button { padding-inline: 8px }
+}

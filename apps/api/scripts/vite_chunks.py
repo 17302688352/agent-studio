@@ -2,10 +2,9 @@
 
 import argparse
 import math
-import re
-from collections import Counter
 
 from agent_studio.knowledge.chunking import Chunk, split_markdown
+from agent_studio.knowledge.keywords import BM25
 from agent_studio.knowledge.markdown import Markdown, clean_markdown
 from scripts.vite_dataset import Claim, Question, load_dataset
 
@@ -13,22 +12,6 @@ from scripts.vite_dataset import Claim, Question, load_dataset
 # 只统计完整的清洗后行。碰到长行的几个字符，不能证明整条结论被保留。
 def complete_lines(doc: Markdown, chunk: Chunk) -> set[int]:
     return {line.number for line in doc.lines if chunk.start <= line.start and line.end <= chunk.end}
-
-
-def terms(text: str) -> Counter[str]:
-    return Counter(re.findall(r"[a-z0-9]+(?:[._-][a-z0-9]+)*", text.lower()))
-
-
-# 简单 BM25 只用问题和片段正文中的技术词。所有策略固定 k1、b 和排序规则。
-def rank(query: str, words: list[Counter[str]], idf: dict[str, float], avg: float) -> list[int]:
-    tokens = terms(query)
-    scores = {}
-    for i, counts in enumerate(words):
-        norm = 1.2 * (0.25 + 0.75 * counts.total() / avg)
-        score = sum(idf[t] * counts[t] * 2.2 / (counts[t] + norm) for t in tokens if t in counts)
-        if score:
-            scores[i] = score
-    return sorted(scores, key=scores.get, reverse=True)
 
 
 def compare(
@@ -45,10 +28,7 @@ def compare(
         for key, doc in docs.items()
         for chunk in split_markdown(doc, strategy=strategy, chunk_size=size, chunk_overlap=overlap)
     ]
-    words = [terms(chunk.content) for _, chunk in pieces]
-    avg = sum(w.total() for w in words) / len(words)
-    df = Counter(t for counts in words for t in counts)
-    idf = {t: math.log(1 + (len(words) - n + 0.5) / (n + 0.5)) for t, n in df.items()}
+    bm25 = BM25(chunk.content for _, chunk in pieces)
     full = [complete_lines(docs[key], chunk) for key, chunk in pieces]
 
     def supporting(claim: Claim) -> set[int]:
@@ -62,7 +42,7 @@ def compare(
 
     total = intact = top = 0
     for q in questions:
-        ranked = rank(q.question, words, idf, avg)
+        ranked = [i for i, _ in bm25.rank(q.question)]
         candidates = set(ranked[:5])
         ranks = []
         for claim in q.claims:

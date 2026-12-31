@@ -1,6 +1,7 @@
 import logging
 from contextlib import asynccontextmanager
 
+import httpx2
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
@@ -15,6 +16,8 @@ from agent_studio.chat_http import (
 )
 from agent_studio.database import build_app_engine, build_session_factory
 from agent_studio.exceptions import ModelError
+from agent_studio.knowledge.ingest import KnowledgeNotFound, RevisionConflict
+from agent_studio.knowledge.router import router as knowledge_router
 from agent_studio.mcp.router import router as mcp_router
 from agent_studio.models.router import router as models_router
 from agent_studio.runtime.router import router as runtime_router
@@ -44,7 +47,10 @@ async def lifespan(app: FastAPI):
                 count,
             )
 
-        yield
+        async with httpx2.AsyncClient() as client:
+            app.state.embedding_client = client
+            app.state.knowledge_ingestor = None
+            yield
     finally:
         # shutdown 还需要写入终态，必须在释放连接池之前执行。
         try:
@@ -67,6 +73,15 @@ app.include_router(models_router)
 app.include_router(runtime_router)
 app.include_router(skills_router)
 app.include_router(mcp_router)
+app.include_router(knowledge_router)
+
+
+@app.exception_handler(KnowledgeNotFound)
+@app.exception_handler(RevisionConflict)
+async def knowledge_error_handler(request: Request, exc: KnowledgeNotFound | RevisionConflict):
+    return JSONResponse(
+        status_code=404 if isinstance(exc, KnowledgeNotFound) else 409, content={"detail": str(exc)}
+    )
 
 
 @app.exception_handler(ModelError)

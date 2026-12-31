@@ -19,6 +19,12 @@ export const router = createRouter({
       meta: { title: '技能编辑器', section: 'skills', focus: true },
     },
     { path: '/mcp', name: 'mcp', component: () => import('../features/mcp/McpLibrary.vue'), meta: { title: 'MCP 服务' } },
+    { path: '/knowledge', name: 'knowledge', component: () => import('../features/knowledge/Library.vue'), meta: { title: '知识库' } },
+    {
+      path: '/knowledge/:id', name: 'knowledge-base', props: true,
+      component: () => import('../features/knowledge/Workspace.vue'),
+      meta: { title: '知识库详情', section: 'knowledge' },
+    },
     { path: '/:pathMatch(.*)*', redirect: '/agents' },
   ],
 })

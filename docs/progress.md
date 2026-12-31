@@ -1,6 +1,6 @@
 # 开发进度
 
-**[13.3 向量入库](steps/day-13.md#ingest) 已验收，待确认。** 13.2 已确认。下一步 13.4 知识库管理 API、Studio 页面及检索调试。数据集版本 `vite-upgrade-v1-dc116f42fc370fc0`，开发阶段仅用 30 道开发题，10 道留出题留到方案锁定后。Studio 从数据库读取 MCP 授权，历史环境授权仅供独立诊断。助手直接完成全部编码，按真实请求讲解架构与先后依赖。方舟按项目验收需要调用，记录用量。数据库由助手操作并清理测试数据。[设计约定](studio-design.md)说明后续模块布局。
+**[13.4 知识库管理与检索调试](steps/day-13.md#retrieval) 已验收，待确认。** 13.3 已确认。下一步 13.5 固定开发题对照切分、关键词与向量、精确与近似搜索。数据集版本 `vite-upgrade-v1-dc116f42fc370fc0`，开发阶段仅用 30 道开发题，10 道留出题留到方案锁定后。Studio 从数据库读取 MCP 授权，历史环境授权仅供独立诊断。助手直接完成全部编码，按真实请求讲解架构与先后依赖。方舟按项目验收需要调用，记录用量。数据库由助手操作并清理测试数据。[设计约定](studio-design.md)说明后续模块布局。
 
 接续入口为[协作约定](../AGENTS.md)、[实战计划](../agent-studio-v1-plan.md)和[第一天实操记录](steps/day-01.md)。
 
@@ -110,6 +110,7 @@
 | [12.3 评测基线](steps/day-12.md#split) | 已确认 `75d5325` | `uv run --directory apps/api --locked python -m scripts.vite_questions verify`。16 组开发、6 组留出。原文、标注与分组漂移拦截，CLI 导出仅含问题，4 项离线测试通过。D13 只入库原文，D14 用开发集调参，D18 验证最终方案 |
 | [13.1 知识库数据建模](steps/day-13.md) | 已确认 `a8d56c5` | 双库迁移 `7e77a5bbe47b`、列权限、9 份原文临时入库、真实 1024 维向量往返与版本并发竞争通过。方舟 1 次 77 Token，临时数据已清理。尚未批量入库 |
 | [13.2 清洗与切分](steps/day-13.md#chunking) | 已确认 `a914f52` | `uv run --directory apps/api --locked python -m scripts.vite_chunks`。9 份原文、14 组参数。标题 500/0 共 242 块，单块完整支持 33/33，BM25 前五 27/33。向量效果待验证 |
-| [13.3 向量入库](steps/day-13.md#ingest) | 已验收，待确认 | 双库 `3fd463315abb`。开发库保留 Vite 依赖升级 r1，9 份原文、242 片段、183 种输入。方舟共 188 请求、22,775 Token。重复导入零请求，增删、竞争和回滚通过。入口 `uv run --directory apps/api --locked python -m scripts.vite_import` |
+| [13.3 向量入库](steps/day-13.md#ingest) | 已确认 `3f74ccc` | 双库 `3fd463315abb`。开发库保留 Vite 依赖升级 r1，9 份原文、242 片段、183 种输入。方舟共 188 请求、22,775 Token。重复导入零请求，增删、竞争和回滚通过。入口 `uv run --directory apps/api --locked python -m scripts.vite_import` |
+| [13.4 管理与调试](steps/day-13.md#retrieval) | 已验收，待确认 | Studio `/knowledge`。临时库 r1 导入、r2 更新、r3 移除、删除与刷新通过，已清理。Vite r1 两路同题检索及原文高亮通过，方舟共 5 请求、205 Token。OpenAPI、类型及构建通过 |
 
 Studio 开发服务使用 127.0.0.1 的 5176 端口，验收时预览使用 4176。Chat 5177、API 8200、PostgreSQL 宿主端口 55433，启动前复查。

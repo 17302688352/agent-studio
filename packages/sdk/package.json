@@ -7,6 +7,7 @@
     "./agents": "./src/agents.ts",
     "./skills": "./src/skills.ts",
     "./mcp": "./src/mcp.ts",
+    "./knowledge": "./src/knowledge.ts",
     "./runtime": "./src/runtime.ts",
     "./sse": "./src/sse.ts",
     "./openapi": {
