@@ -295,7 +295,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 调试 BM25 关键词或余弦向量检索 */
+        /** 调试关键词、向量或混合检索与重排 */
         post: operations["search_base_api_knowledge_bases__base_id__search_post"];
         delete?: never;
         options?: never;
@@ -1108,6 +1108,52 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HybridTrace */
+        HybridTrace: {
+            /**
+             * Duplicates
+             * @default 0
+             */
+            duplicates: number;
+            /**
+             * Fused Count
+             * @default 0
+             */
+            fused_count: number;
+            /**
+             * Keyword Count
+             * @default 0
+             */
+            keyword_count: number;
+            /**
+             * Over Budget
+             * @default 0
+             */
+            over_budget: number;
+            /**
+             * Rerank Ms
+             * @default 0
+             */
+            rerank_ms: number;
+            /**
+             * Rerank Size
+             * @default 0
+             */
+            rerank_size: number;
+            /**
+             * Rerank Status
+             * @default off
+             * @enum {string}
+             */
+            rerank_status: "off" | "skipped" | "applied" | "fallback";
+            /** Rerank Tokens */
+            rerank_tokens?: number | null;
+            /**
+             * Vector Count
+             * @default 0
+             */
+            vector_count: number;
+        };
         /** KnowledgeReference */
         KnowledgeReference: {
             /**
@@ -1333,6 +1379,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Keyword Rank */
+            keyword_rank?: number | null;
             /** Lines */
             lines: [
                 number,
@@ -1340,7 +1388,14 @@ export interface components {
             ][];
             /** Ordinal */
             ordinal: number;
-            /** Score */
+            /** Rerank Rank */
+            rerank_rank?: number | null;
+            /** Rrf Rank */
+            rrf_rank?: number | null;
+            /**
+             * Score
+             * @description 关键词为 BM25，向量为余弦相似度，混合为重排前 RRF 分
+             */
             score: number;
             /** Source Key */
             source_key: string;
@@ -1350,16 +1405,24 @@ export interface components {
             source_version: string | null;
             /** Title */
             title: string;
+            /** Vector Rank */
+            vector_rank?: number | null;
         };
         /** SearchQuery */
         SearchQuery: {
             /** Expected Revision */
             expected_revision: number;
             /**
+             * Max Chars
+             * @description 混合检索返回的片段正文总字符上限
+             * @default 6000
+             */
+            max_chars: number;
+            /**
              * Mode
              * @enum {string}
              */
-            mode: "keyword" | "vector";
+            mode: "keyword" | "vector" | "hybrid";
             /**
              * Prefer Hnsw
              * @description 允许规划器使用 1024 维 HNSW，默认精确检索
@@ -1368,6 +1431,12 @@ export interface components {
             prefer_hnsw: boolean;
             /** Query */
             query: string;
+            /**
+             * Rerank
+             * @description 对混合检索候选调用方舟整组重排
+             * @default false
+             */
+            rerank: boolean;
             /** Source Version */
             source_version?: string | null;
             /**
@@ -1382,11 +1451,12 @@ export interface components {
             elapsed_ms: number;
             /** Hits */
             hits: components["schemas"]["SearchHit"][];
+            hybrid?: components["schemas"]["HybridTrace"] | null;
             /**
              * Mode
              * @enum {string}
              */
-            mode: "keyword" | "vector";
+            mode: "keyword" | "vector" | "hybrid";
             /** Revision */
             revision: number;
             usage: components["schemas"]["EmbeddingUsage"];

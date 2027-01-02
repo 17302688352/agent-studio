@@ -23,6 +23,7 @@ from agent_studio.knowledge.models import KnowledgeBase as Base
 from agent_studio.knowledge.models import KnowledgeChunk as Chunk
 from agent_studio.knowledge.models import KnowledgeDocument as Doc
 from agent_studio.knowledge.models import KnowledgeIndex as Index
+from agent_studio.knowledge.ranking import ArkReranker
 from agent_studio.knowledge.retrieval import passage, passage_columns, search
 from agent_studio.knowledge.schemas import (
     BaseDetail,
@@ -195,7 +196,9 @@ async def remove_document(
         raise HTTPException(422, str(exc)) from exc
 
 
-@router.post("/{base_id}/search", summary="调试 BM25 关键词或余弦向量检索")
+@router.post("/{base_id}/search", summary="调试关键词、向量或混合检索与重排")
 async def search_base(base_id: UUID, body: SearchQuery, request: Request) -> SearchResult:
-    embedder = _ingestor(request).embedder if body.mode == "vector" else None
-    return await search(request.app.state.session_factory, base_id, body, embedder)
+    state = request.app.state
+    embedder = _ingestor(request).embedder if body.mode != "keyword" else None
+    reranker = ArkReranker(state.embedding_client, ArkSettings()) if body.rerank else None
+    return await search(state.session_factory, base_id, body, embedder, reranker=reranker)

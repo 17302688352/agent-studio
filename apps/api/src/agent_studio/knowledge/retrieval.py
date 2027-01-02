@@ -13,10 +13,23 @@ from agent_studio.knowledge.ingest import RevisionConflict, current_index
 from agent_studio.knowledge.keywords import BM25
 from agent_studio.knowledge.models import KnowledgeChunk as Chunk
 from agent_studio.knowledge.models import KnowledgeDocument as Doc
-from agent_studio.knowledge.schemas import Passage, SearchHit, SearchQuery, SearchResult
+from agent_studio.knowledge.ranking import ArkReranker, hybrid_rank
+from agent_studio.knowledge.schemas import (
+    HybridTrace,
+    Passage,
+    SearchHit,
+    SearchQuery,
+    SearchResult,
+)
 
 # 只取引用所需列，向量留在 PostgreSQL 内参与计算。
-passage_columns = (Chunk.id, Chunk.ordinal, Chunk.heading_path, Chunk.content, Chunk.source_lines)
+passage_columns = (
+    Chunk.id,
+    Chunk.ordinal,
+    Chunk.heading_path,
+    Chunk.content,
+    Chunk.source_lines,
+)
 
 
 def passage(row) -> Passage:
@@ -73,7 +86,11 @@ def vector_statement(
     tie = (Doc.source_key, Chunk.ordinal)
     if not approximate:
         distance = Chunk.embedding.cosine_distance(vector)
-        return candidates.add_columns(distance.label("distance")).order_by(distance, *tie).limit(k)
+        return (
+            candidates.add_columns(distance.label("distance"))
+            .order_by(distance, *tie)
+            .limit(k)
+        )
 
     if len(vector) != 1024:
         raise ValueError("HNSW 索引仅支持 1024 维")
@@ -84,7 +101,9 @@ def vector_statement(
     if source_version:
         nearest = nearest.where(
             Chunk.document_id.in_(
-                select(Doc.id).where(Doc.index_id == index_id, Doc.source_version == source_version)
+                select(Doc.id).where(
+                    Doc.index_id == index_id, Doc.source_version == source_version
+                )
             )
         )
     # 多取少量候选再做同分排序，避免在图搜索的 ORDER BY 内额外添加排序键。
@@ -108,8 +127,12 @@ async def search(
     base_id: UUID,
     body: SearchQuery,
     embedder: ArkEmbedder | None = None,
+    *,
+    reranker: ArkReranker | None = None,
 ) -> SearchResult:
-    return await _search(sessions, base_id, body, embedder, scope=None)
+    return await _search(
+        sessions, base_id, body, embedder, scope=None, reranker=reranker
+    )
 
 
 # 运行面独立入口。作用域由执行器生成，禁止回退到管理检索。
@@ -119,10 +142,14 @@ async def search_for_turn(
     base_id: UUID,
     body: SearchQuery,
     embedder: ArkEmbedder | None = None,
+    *,
+    reranker: ArkReranker | None = None,
 ) -> SearchResult:
     if not isinstance(scope, TurnScope):
         raise TypeError("检索需要有效的 TurnScope")
-    return await _search(sessions, base_id, body, embedder, scope=scope)
+    return await _search(
+        sessions, base_id, body, embedder, scope=scope, reranker=reranker
+    )
 
 
 async def _search(
@@ -132,14 +159,24 @@ async def _search(
     embedder: ArkEmbedder | None,
     *,
     scope: TurnScope | None,
+    reranker: ArkReranker | None,
 ) -> SearchResult:
     start = perf_counter()
     usage = EmbeddingUsage()
+
+    hybrid = body.mode == "hybrid"
+    trace = (
+        HybridTrace(rerank_status="skipped" if body.rerank else "off")
+        if hybrid
+        else None
+    )
+    limit = max(20, body.top_k * 2) if hybrid else body.top_k
 
     def result(hits: list[SearchHit]) -> SearchResult:
         return SearchResult(
             revision=body.expected_revision,
             mode=body.mode,
+            hybrid=trace,
             usage=usage,
             elapsed_ms=round((perf_counter() - start) * 1000),
             hits=hits,
@@ -147,7 +184,9 @@ async def _search(
 
     async with sessions() as session:
         index = (
-            await scope.resolve(session, base_id) if scope else await current_index(session, base_id)
+            await scope.resolve(session, base_id)
+            if scope
+            else await current_index(session, base_id)
         )
         if (index.revision if index else 0) != body.expected_revision:
             raise RevisionConflict("索引已更新，请刷新后再检索")
@@ -161,8 +200,7 @@ async def _search(
             return result([])
 
     if body.mode == "keyword":
-        ranked = BM25(row.content for row in rows).rank(body.query)
-        return result([_hit(rows[i], score) for i, score in ranked[: body.top_k]])
+        return result(keyword_hits(rows, body.query, limit))
 
     # 此时没有连接或行锁。不同模型生成的向量即使维度相同也不能混用。
     if not embedder or (index.embedding_model, index.dimensions) != (
@@ -172,17 +210,41 @@ async def _search(
         raise RevisionConflict("向量模型与索引不一致，请检查模型配置")
     key = embedder.key(body.query)
     vector = (await embedder.embed_many({key: body.query}, usage))[key]
-    async with sessions() as session:
-        # 等待方舟时不持有数据库连接，回来后重查撤权、删除及取消。
+
+    # 每次等待外部模型后，在新事务复核授权、取消与索引，不允许降级绕过权限。
+    async def recheck(session: AsyncSession) -> None:
         latest = (
-            await scope.resolve(session, base_id) if scope else await current_index(session, base_id)
+            await scope.resolve(session, base_id)
+            if scope
+            else await current_index(session, base_id)
         )
         if not latest or latest.id != index.id:
             raise RevisionConflict("检索期间索引已更新，请刷新后重试")
+
+    async with sessions() as session:
+        await recheck(session)
+        if hybrid:
+            lexical = (await session.execute(candidates.order_by(*tie))).all()
         approximate = body.prefer_hnsw and index.dimensions == 1024
         if approximate:
             await enable_iterative_scan(session)
         rows = await session.execute(
-            vector_statement(index.id, vector, body.top_k, body.source_version, approximate=approximate)
+            vector_statement(
+                index.id, vector, limit, body.source_version, approximate=approximate
+            )
         )
-        return result([_hit(row, 1 - float(row.distance)) for row in rows])
+        vectors = [_hit(row, 1 - float(row.distance)) for row in rows]
+
+    if not hybrid:
+        return result(vectors)
+    keywords = keyword_hits(lexical, body.query, limit)
+    hits, trace = await hybrid_rank(body, keywords, vectors, reranker)
+    if trace.rerank_size:
+        async with sessions() as session:
+            await recheck(session)
+    return result(hits)
+
+
+def keyword_hits(rows, query: str, limit: int) -> list[SearchHit]:
+    ranked = BM25(row.content for row in rows).rank(query)
+    return [_hit(rows[i], score) for i, score in ranked[:limit]]

@@ -1,6 +1,6 @@
 # 开发进度
 
-**D13 已确认，[14.1 知识库授权与索引快照](steps/day-14.md#bindings) 已验收，待确认。** 代码审查助手 r4 已绑定三套审查库。下一步 14.2 版本过滤、混合检索、RRF 与重排。模型工具接入在 14.4。数据集版本 `vite-upgrade-v1-dc116f42fc370fc0`，开发阶段仅用 30 道开发题，10 道留出题留到方案锁定后。Studio 从数据库读取 MCP 授权，历史环境授权仅供独立诊断。助手直接完成全部编码，按真实请求讲解架构与先后依赖。方舟按项目验收需要调用，记录用量。数据库由助手操作并清理测试数据。[设计约定](studio-design.md)说明后续模块布局。
+**14.1 已确认，[14.2 混合检索与重排](steps/day-14.md#hybrid) 已验收，待确认。** 代码审查助手 r4 已绑定三套审查库。下一步 14.3 GitLab MR 读取与知识库路由。模型工具接入在 14.4。数据集版本 `vite-upgrade-v1-dc116f42fc370fc0`，开发阶段仅用 30 道开发题，10 道留出题留到方案锁定后。Studio 从数据库读取 MCP 授权，历史环境授权仅供独立诊断。助手直接完成全部编码，按真实请求讲解架构与先后依赖。方舟按项目验收需要调用，记录用量。数据库由助手操作并清理测试数据。[设计约定](studio-design.md)说明后续模块布局。
 
 接续入口为[协作约定](../AGENTS.md)、[实战计划](../agent-studio-v1-plan.md)和[第一天实操记录](steps/day-01.md)。
 
@@ -113,6 +113,7 @@
 | [13.3 向量入库](steps/day-13.md#ingest) | 已确认 `3f74ccc` | 双库 `3fd463315abb`。开发库保留 Vite 依赖升级 r1，9 份原文、242 片段、183 种输入。方舟共 188 请求、22,775 Token。重复导入零请求，增删、竞争和回滚通过。入口 `uv run --directory apps/api --locked python -m scripts.vite_import` |
 | [13.4 管理与调试](steps/day-13.md#retrieval) | 已确认 `f8b1005` | Studio `/knowledge`。临时库 r1 导入、r2 更新、r3 移除、删除与刷新通过，已清理。Vite r1 两路同题检索及原文高亮通过，方舟共 5 请求、205 Token。OpenAPI、类型及构建通过 |
 | [13.5 检索评测与 HNSW](steps/day-13.md#benchmark) | 已确认 `205278c` | 双库 `5b7db342dea1`。30 道开发题，标题精确 Recall@5 92.31%、MRR@5 0.7564，版本诊断 100%、0.8365。HNSW 前五集合重合 100%。方舟 200 次 28,424 Token。缓存重跑 `uv run --directory apps/api --locked python -m scripts.vite_benchmark --cached-only` |
-| [14.1 知识库授权与索引快照](steps/day-14.md#bindings) | 已验收，待确认 | 双库 `2c0cb46944fc`。Studio 保存三库并刷新，GitLab !6 只读统计。校验跨 Agent、撤权再授、在途撤权和新旧索引隔离。零库与三库 HTTP Turn 均完成。方舟 Embedding 45 Token、对话 191 Token。临时数据已清理 |
+| [14.1 知识库授权与索引快照](steps/day-14.md#bindings) | 已确认 `92ecfbc` | 双库 `2c0cb46944fc`。Studio 保存三库并刷新，GitLab !6 只读统计。校验跨 Agent、撤权再授、在途撤权和新旧索引隔离。零库与三库 HTTP Turn 均完成。方舟 Embedding 45 Token、对话 191 Token。临时数据已清理 |
+| [14.2 混合检索与重排](steps/day-14.md#hybrid) | 已验收，待确认 | 30 道开发题，版本 + 向量 Recall@5 100%、MRR@5 0.8365，版本 + RRF 88.46%、0.8154，两种候选经方舟重排后均为 100%、0.9808。浏览器回查原文和重排期间撤权通过。共 116,440 Token。重排默认关闭 |
 
 Studio 开发服务使用 127.0.0.1 的 5176 端口，验收时预览使用 4176。Chat 5177、API 8200、PostgreSQL 宿主端口 55433，启动前复查。

@@ -996,6 +996,69 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HybridTrace": {
+        "properties": {
+          "duplicates": {
+            "default": 0,
+            "title": "Duplicates",
+            "type": "integer"
+          },
+          "fused_count": {
+            "default": 0,
+            "title": "Fused Count",
+            "type": "integer"
+          },
+          "keyword_count": {
+            "default": 0,
+            "title": "Keyword Count",
+            "type": "integer"
+          },
+          "over_budget": {
+            "default": 0,
+            "title": "Over Budget",
+            "type": "integer"
+          },
+          "rerank_ms": {
+            "default": 0,
+            "title": "Rerank Ms",
+            "type": "integer"
+          },
+          "rerank_size": {
+            "default": 0,
+            "title": "Rerank Size",
+            "type": "integer"
+          },
+          "rerank_status": {
+            "default": "off",
+            "enum": [
+              "off",
+              "skipped",
+              "applied",
+              "fallback"
+            ],
+            "title": "Rerank Status",
+            "type": "string"
+          },
+          "rerank_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rerank Tokens"
+          },
+          "vector_count": {
+            "default": 0,
+            "title": "Vector Count",
+            "type": "integer"
+          }
+        },
+        "title": "HybridTrace",
+        "type": "object"
+      },
       "KnowledgeReference": {
         "properties": {
           "base_id": {
@@ -1657,6 +1720,17 @@
             "title": "Id",
             "type": "string"
           },
+          "keyword_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keyword Rank"
+          },
           "lines": {
             "items": {
               "maxItems": 2,
@@ -1678,7 +1752,30 @@
             "title": "Ordinal",
             "type": "integer"
           },
+          "rerank_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rerank Rank"
+          },
+          "rrf_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rrf Rank"
+          },
           "score": {
+            "description": "关键词为 BM25，向量为余弦相似度，混合为重排前 RRF 分",
             "title": "Score",
             "type": "number"
           },
@@ -1711,6 +1808,17 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "vector_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vector Rank"
           }
         },
         "required": [
@@ -1737,10 +1845,19 @@
             "title": "Expected Revision",
             "type": "integer"
           },
+          "max_chars": {
+            "default": 6000,
+            "description": "混合检索返回的片段正文总字符上限",
+            "maximum": 40000.0,
+            "minimum": 1.0,
+            "title": "Max Chars",
+            "type": "integer"
+          },
           "mode": {
             "enum": [
               "keyword",
-              "vector"
+              "vector",
+              "hybrid"
             ],
             "title": "Mode",
             "type": "string"
@@ -1757,6 +1874,12 @@
             "pattern": "^[^\\x00]+$",
             "title": "Query",
             "type": "string"
+          },
+          "rerank": {
+            "default": false,
+            "description": "对混合检索候选调用方舟整组重排",
+            "title": "Rerank",
+            "type": "boolean"
           },
           "source_version": {
             "anyOf": [
@@ -1801,10 +1924,21 @@
             "title": "Hits",
             "type": "array"
           },
+          "hybrid": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HybridTrace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mode": {
             "enum": [
               "keyword",
-              "vector"
+              "vector",
+              "hybrid"
             ],
             "title": "Mode",
             "type": "string"
@@ -5098,7 +5232,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "调试 BM25 关键词或余弦向量检索",
+        "summary": "调试关键词、向量或混合检索与重排",
         "tags": [
           "Knowledge"
         ]
