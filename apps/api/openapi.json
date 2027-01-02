@@ -54,6 +54,14 @@
       "AgentDraft": {
         "additionalProperties": false,
         "properties": {
+          "knowledge_base_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Knowledge Base Ids",
+            "type": "array"
+          },
           "limits": {
             "$ref": "#/components/schemas/ExecutionLimits"
           },
@@ -986,6 +994,36 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "KnowledgeReference": {
+        "properties": {
+          "base_id": {
+            "format": "uuid",
+            "title": "Base Id",
+            "type": "string"
+          },
+          "index_id": {
+            "format": "uuid",
+            "title": "Index Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "base_id",
+          "name",
+          "index_id",
+          "revision"
+        ],
+        "title": "KnowledgeReference",
         "type": "object"
       },
       "MCPBinding": {
@@ -3252,6 +3290,13 @@
             "title": "Id",
             "type": "string"
           },
+          "knowledge_snapshot": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeReference"
+            },
+            "title": "Knowledge Snapshot",
+            "type": "array"
+          },
           "question": {
             "title": "Question",
             "type": "string"
@@ -3388,6 +3433,13 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "knowledge_snapshot": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeReference"
+            },
+            "title": "Knowledge Snapshot",
+            "type": "array"
           },
           "question": {
             "title": "Question",

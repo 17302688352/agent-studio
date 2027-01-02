@@ -88,6 +88,7 @@ class AgentDraft(BaseModel):
     limits: ExecutionLimits = Field(default_factory=ExecutionLimits)
     skills: list[AgentSkillBinding] = Field(default_factory=list)
     mcp_tools: list[MCPBinding] = Field(default_factory=list)
+    knowledge_base_ids: list[UUID] = Field(default_factory=list)
 
     # 先把各项解析为 UUID，再在整份草稿上检查重复绑定。
     @model_validator(mode="after")

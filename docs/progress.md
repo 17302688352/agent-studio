@@ -1,6 +1,6 @@
 # 开发进度
 
-**[13.5 检索评测与 HNSW](steps/day-13.md#benchmark) 已验收，待 D13 确认。** 13.4 已确认。下一步 D14 混合检索、版本过滤、RRF 与重排，再接入 Agent。数据集版本 `vite-upgrade-v1-dc116f42fc370fc0`，开发阶段仅用 30 道开发题，10 道留出题留到方案锁定后。Studio 从数据库读取 MCP 授权，历史环境授权仅供独立诊断。助手直接完成全部编码，按真实请求讲解架构与先后依赖。方舟按项目验收需要调用，记录用量。数据库由助手操作并清理测试数据。[设计约定](studio-design.md)说明后续模块布局。
+**D13 已确认，[14.1 知识库授权与索引快照](steps/day-14.md#bindings) 已验收，待确认。** 代码审查助手 r4 已绑定三套审查库。下一步 14.2 版本过滤、混合检索、RRF 与重排。模型工具接入在 14.4。数据集版本 `vite-upgrade-v1-dc116f42fc370fc0`，开发阶段仅用 30 道开发题，10 道留出题留到方案锁定后。Studio 从数据库读取 MCP 授权，历史环境授权仅供独立诊断。助手直接完成全部编码，按真实请求讲解架构与先后依赖。方舟按项目验收需要调用，记录用量。数据库由助手操作并清理测试数据。[设计约定](studio-design.md)说明后续模块布局。
 
 接续入口为[协作约定](../AGENTS.md)、[实战计划](../agent-studio-v1-plan.md)和[第一天实操记录](steps/day-01.md)。
 
@@ -112,6 +112,7 @@
 | [13.2 清洗与切分](steps/day-13.md#chunking) | 已确认 `a914f52` | `uv run --directory apps/api --locked python -m scripts.vite_chunks`。9 份原文、14 组参数。标题 500/0 共 242 块，单块完整支持 33/33，BM25 前五 27/33。向量效果待验证 |
 | [13.3 向量入库](steps/day-13.md#ingest) | 已确认 `3f74ccc` | 双库 `3fd463315abb`。开发库保留 Vite 依赖升级 r1，9 份原文、242 片段、183 种输入。方舟共 188 请求、22,775 Token。重复导入零请求，增删、竞争和回滚通过。入口 `uv run --directory apps/api --locked python -m scripts.vite_import` |
 | [13.4 管理与调试](steps/day-13.md#retrieval) | 已确认 `f8b1005` | Studio `/knowledge`。临时库 r1 导入、r2 更新、r3 移除、删除与刷新通过，已清理。Vite r1 两路同题检索及原文高亮通过，方舟共 5 请求、205 Token。OpenAPI、类型及构建通过 |
-| [13.5 检索评测与 HNSW](steps/day-13.md#benchmark) | 已验收，待确认 | 双库 `5b7db342dea1`。30 道开发题，标题精确 Recall@5 92.31%、MRR@5 0.7564，版本诊断 100%、0.8365。HNSW 前五集合重合 100%。方舟 200 次 28,424 Token。缓存重跑 `uv run --directory apps/api --locked python -m scripts.vite_benchmark --cached-only` |
+| [13.5 检索评测与 HNSW](steps/day-13.md#benchmark) | 已确认 `205278c` | 双库 `5b7db342dea1`。30 道开发题，标题精确 Recall@5 92.31%、MRR@5 0.7564，版本诊断 100%、0.8365。HNSW 前五集合重合 100%。方舟 200 次 28,424 Token。缓存重跑 `uv run --directory apps/api --locked python -m scripts.vite_benchmark --cached-only` |
+| [14.1 知识库授权与索引快照](steps/day-14.md#bindings) | 已验收，待确认 | 双库 `2c0cb46944fc`。Studio 保存三库并刷新，GitLab !6 只读统计。校验跨 Agent、撤权再授、在途撤权和新旧索引隔离。零库与三库 HTTP Turn 均完成。方舟 Embedding 45 Token、对话 191 Token。临时数据已清理 |
 
 Studio 开发服务使用 127.0.0.1 的 5176 端口，验收时预览使用 4176。Chat 5177、API 8200、PostgreSQL 宿主端口 55433，启动前复查。

@@ -6,7 +6,7 @@ import {
 import { defaults as limitDefaults, limitFields, mergeLimits, validLimits, type Limits } from './executionLimits'
 
 import type { MCPBinding } from '@agent-studio/sdk/mcp'
-type EditableDraft = Draft & { limits: Limits, skills: NonNullable<Draft['skills']>, mcp_tools: MCPBinding[] }
+type EditableDraft = Draft & { limits: Limits, skills: NonNullable<Draft['skills']>, mcp_tools: MCPBinding[], knowledge_base_ids: string[] }
 
 const grantKey = (t: MCPBinding) => JSON.stringify([t.server_id, t.tool_name])
 const equal = (a?: MCPBinding, b?: MCPBinding) =>
@@ -45,6 +45,7 @@ function defaults(snapshot?: Snapshot): EditableDraft {
     limits: { ...limitDefaults, ...draft?.limits },
     // PUT 会替换整份草稿，修改提示词时也要原样带上绑定及预加载设置。
     skills: draft?.skills?.map(binding => ({ ...binding })) ?? [],
+    knowledge_base_ids: [...(draft?.knowledge_base_ids ?? [])],
     mcp_tools: draft?.mcp_tools?.map(tool => ({ ...tool })) ?? [],
   }
 }
@@ -70,6 +71,8 @@ export function useAgentDraft(id: string) {
       original.system_prompt !== draft.value.system_prompt ||
       original.max_tokens !== draft.value.max_tokens ||
       !sameSkills(original.skills, draft.value.skills) ||
+      original.knowledge_base_ids.length !== draft.value.knowledge_base_ids.length ||
+      original.knowledge_base_ids.some(id => !draft.value.knowledge_base_ids.includes(id)) ||
       original.mcp_tools.length !== draft.value.mcp_tools.length ||
       original.mcp_tools.some(t => !equal(t, draft.value.mcp_tools.find(v => grantKey(v) === grantKey(t)))) ||
       limitFields.some(({ key }) => original.limits[key] !== draft.value.limits[key])
@@ -131,7 +134,7 @@ export function useAgentDraft(id: string) {
         }
       } else if (status === 422) {
         const issue = cause instanceof ApiError ? cause.issue : undefined
-        saveError.value = issue?.loc[2] === 'skills' || issue?.loc[2] === 'mcp_tools'
+        saveError.value = issue?.loc[2] === 'skills' || issue?.loc[2] === 'mcp_tools' || issue?.loc[2] === 'knowledge_base_ids'
           ? `${issue.msg}。本地修改已保留。`
           : '配置未通过校验，请检查模型、生成参数、执行限制和技能绑定。'
       } else if (status === 404) {
@@ -171,7 +174,12 @@ export function useAgentDraft(id: string) {
     const original = defaults(saved.value)
     const latest = defaults(remote.value)
     const local = draft.value
+    // 只重放本地增删，避免修改提示词时把远端已撤销的授权带回来。
+    const bases = new Set(latest.knowledge_base_ids)
+    for (const id of original.knowledge_base_ids) if (!local.knowledge_base_ids.includes(id)) bases.delete(id)
+    for (const id of local.knowledge_base_ids) if (!original.knowledge_base_ids.includes(id)) bases.add(id)
     return {
+      knowledge_base_ids: [...bases],
       model_key: local.model_key === original.model_key ? latest.model_key : local.model_key,
       system_prompt: local.system_prompt === original.system_prompt ? latest.system_prompt : local.system_prompt,
       max_tokens: local.max_tokens === original.max_tokens ? latest.max_tokens : local.max_tokens,

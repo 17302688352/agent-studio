@@ -4,6 +4,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_studio.agents.models import Agent
+from agent_studio.knowledge.bindings import bound_ids, save_bindings
 from agent_studio.agents.schemas import (
     AgentCreate,
     AgentDraftRead,
@@ -183,6 +184,7 @@ async def get_agent_draft(
         revision=agent.revision,
         draft=None if agent.draft_config is None else {
             **agent.draft_config, "mcp_tools": await read_bindings(session, agent_id),
+            "knowledge_base_ids": await bound_ids(session, agent_id),
         },
     )
 
@@ -200,7 +202,7 @@ async def save_agent_draft(
         raise AgentModelNotFoundError("模型不存在或不可用")
 
     # 2. 将草稿转换为 JSON 兼容的字典
-    draft_config = data.draft.model_dump(mode="json", exclude={"mcp_tools"})
+    draft_config = data.draft.model_dump(mode="json", exclude={"mcp_tools", "knowledge_base_ids"})
     local = get_available_tools(agent_id) if available_tools is None else available_tools
 
     # 3. 批量校验绑定，失败时保留原草稿与修订号
@@ -244,10 +246,14 @@ async def save_agent_draft(
         # 6. 同一事务替换授权。失败时 Agent 修订和绑定一起回滚。
         if selected != previous:
             await replace_bindings(session, agent_id, selected)
+        knowledge_ids = await save_bindings(
+            session, agent_id,
+            data.draft.knowledge_base_ids if "knowledge_base_ids" in data.draft.model_fields_set else None,
+        )
         result = AgentDraftRead(
             agent_id=agent.id,
             revision=agent.revision,
-            draft={**agent.draft_config, "mcp_tools": selected},
+            draft={**agent.draft_config, "mcp_tools": selected, "knowledge_base_ids": knowledge_ids},
         )
 
     # 7. 返回结果

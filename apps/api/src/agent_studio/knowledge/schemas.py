@@ -27,6 +27,13 @@ class BaseSummary(BaseModel):
     indexed_at: datetime | None
 
 
+class KnowledgeReference(BaseModel):
+    base_id: UUID
+    name: str
+    index_id: UUID
+    revision: int
+
+
 class DocumentSummary(BaseModel):
     id: UUID
     source_key: str

@@ -756,6 +756,8 @@ export interface components {
         };
         /** AgentDraft */
         AgentDraft: {
+            /** Knowledge Base Ids */
+            knowledge_base_ids?: string[];
             limits?: components["schemas"]["ExecutionLimits"];
             /** Max Tokens */
             max_tokens: number;
@@ -1105,6 +1107,23 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** KnowledgeReference */
+        KnowledgeReference: {
+            /**
+             * Base Id
+             * Format: uuid
+             */
+            base_id: string;
+            /**
+             * Index Id
+             * Format: uuid
+             */
+            index_id: string;
+            /** Name */
+            name: string;
+            /** Revision */
+            revision: number;
         };
         /** MCPBinding */
         MCPBinding: {
@@ -1965,6 +1984,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Knowledge Snapshot */
+            knowledge_snapshot?: components["schemas"]["KnowledgeReference"][];
             /** Question */
             question: string;
             /**
@@ -2014,6 +2035,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Knowledge Snapshot */
+            knowledge_snapshot?: components["schemas"]["KnowledgeReference"][];
             /** Question */
             question: string;
             /**

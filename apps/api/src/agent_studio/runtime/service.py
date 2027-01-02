@@ -12,6 +12,7 @@ from agent_studio.agents.service import (
     get_agent,
 )
 from agent_studio.chat import ReplyDone
+from agent_studio.knowledge.bindings import pin_knowledge
 from agent_studio.runtime.models import (
     ConversationSession,
     Turn,
@@ -312,6 +313,7 @@ async def create_turn(
             turn_no=next_turn_no,
             request_id=data.request_id,
             question=data.question,
+            knowledge_snapshot=await pin_knowledge(session, agent_id),
         )
         session.add(turn)
         await session.flush()

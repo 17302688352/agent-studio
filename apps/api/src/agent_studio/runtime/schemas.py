@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agent_studio.agents.schemas import ExpectedRevision
 from agent_studio.chat import ReplyDone, TokenUsage
+from agent_studio.knowledge.schemas import KnowledgeReference
 
 
 class SessionCreate(BaseModel):
@@ -49,6 +50,7 @@ class TurnRead(BaseModel):
     turn_no: int
     request_id: UUID
     question: str
+    knowledge_snapshot: list[KnowledgeReference] = Field(default_factory=list)
     answer: str | None
     status: str
     error_code: str | None

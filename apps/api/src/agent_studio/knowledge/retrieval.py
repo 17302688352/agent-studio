@@ -7,6 +7,7 @@ from pgvector.sqlalchemy import VECTOR
 from sqlalchemy import literal_column, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from agent_studio.knowledge.bindings import TurnScope
 from agent_studio.knowledge.embedding import ArkEmbedder, EmbeddingUsage
 from agent_studio.knowledge.ingest import RevisionConflict, current_index
 from agent_studio.knowledge.keywords import BM25
@@ -108,6 +109,30 @@ async def search(
     body: SearchQuery,
     embedder: ArkEmbedder | None = None,
 ) -> SearchResult:
+    return await _search(sessions, base_id, body, embedder, scope=None)
+
+
+# 运行面独立入口。作用域由执行器生成，禁止回退到管理检索。
+async def search_for_turn(
+    sessions: async_sessionmaker[AsyncSession],
+    scope: TurnScope,
+    base_id: UUID,
+    body: SearchQuery,
+    embedder: ArkEmbedder | None = None,
+) -> SearchResult:
+    if not isinstance(scope, TurnScope):
+        raise TypeError("检索需要有效的 TurnScope")
+    return await _search(sessions, base_id, body, embedder, scope=scope)
+
+
+async def _search(
+    sessions: async_sessionmaker[AsyncSession],
+    base_id: UUID,
+    body: SearchQuery,
+    embedder: ArkEmbedder | None,
+    *,
+    scope: TurnScope | None,
+) -> SearchResult:
     start = perf_counter()
     usage = EmbeddingUsage()
 
@@ -121,7 +146,9 @@ async def search(
         )
 
     async with sessions() as session:
-        index = await current_index(session, base_id)
+        index = (
+            await scope.resolve(session, base_id) if scope else await current_index(session, base_id)
+        )
         if (index.revision if index else 0) != body.expected_revision:
             raise RevisionConflict("索引已更新，请刷新后再检索")
         if not index:
@@ -146,7 +173,10 @@ async def search(
     key = embedder.key(body.query)
     vector = (await embedder.embed_many({key: body.query}, usage))[key]
     async with sessions() as session:
-        latest = await current_index(session, base_id)
+        # 等待方舟时不持有数据库连接，回来后重查撤权、删除及取消。
+        latest = (
+            await scope.resolve(session, base_id) if scope else await current_index(session, base_id)
+        )
         if not latest or latest.id != index.id:
             raise RevisionConflict("检索期间索引已更新，请刷新后重试")
         approximate = body.prefer_hnsw and index.dimensions == 1024

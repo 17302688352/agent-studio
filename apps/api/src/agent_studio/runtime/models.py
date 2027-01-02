@@ -118,6 +118,8 @@ class Turn(Base):
     turn_no: Mapped[int] = mapped_column(Integer)
     request_id: Mapped[UUID] = mapped_column()
     question: Mapped[str] = mapped_column(Text)
+    # 与 Turn 一同插入。应用账号只能读取，不能事后更换索引或授权代次。
+    knowledge_snapshot: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     answer: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(
         String(24),

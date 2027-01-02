@@ -8,6 +8,7 @@ import {
 } from '@lucide/vue'
 import type { Agent } from '@agent-studio/sdk/agents'
 import type { Skill } from '@agent-studio/sdk/skills'
+import KnowledgeBindings from '../knowledge/KnowledgeBindings.vue'
 import SkillBindings from '../skills/SkillBindings.vue'
 import McpBindings from '../mcp/McpBindings.vue'
 import { useSkills } from '../skills/useSkills'
@@ -23,6 +24,7 @@ import './editor.css'
 
 const props = defineProps<{ id: string }>()
 const route = useRoute()
+const knowledge = ref<InstanceType<typeof KnowledgeBindings>>()
 const back = computed(() => ({ name: 'agents', query: route.query }))
 const {
   saved, draft, model, payload, dirty, canSave, validTokens, load, loadError, loading,
@@ -182,6 +184,7 @@ onUnmounted(() => {
         <SkillBindings v-show="!focused" v-model="draft.skills" :agent="id" :items="skills" v-model:tools="draft.mcp_tools"
           :loading="fetchingSkills" :failed="skillsFailed" :disabled="saving"
           @refresh="refreshSkills" @available="available = $event" />
+        <KnowledgeBindings ref="knowledge" v-show="!focused" v-model="draft.knowledge_base_ids" :disabled="saving" />
         <div v-show="!focused" class="parameters">
           <button class="params-toggle" :aria-expanded="expanded" aria-controls="generation" @click="expanded = !expanded">
             <SlidersHorizontal />生成参数
@@ -239,6 +242,10 @@ onUnmounted(() => {
               <small>MCP · {{ t.tool_name }} · {{ t.server_id.slice(0, 8) }} / {{ t.definition_id.slice(0, 8) }} {{ t.skill_alias || '' }}</small>
             </div>
             <div v-if="!item.value.mcp_tools?.length"><small>未授权 MCP 工具</small></div>
+            <div v-for="base in item.value.knowledge_base_ids" :key="base">
+              <small>知识库</small>{{ knowledge?.label(base) ?? base }}
+            </div>
+            <div v-if="!item.value.knowledge_base_ids?.length"><small>未授权知识库</small></div>
             <dl class="limits-comparison">
               <div v-for="{ key, label, unit } in limitFields" :key="key"
                 :class="{ differs: merged?.limits[key] !== (remote.draft?.limits?.[key] ?? limitDefaults[key]) }">

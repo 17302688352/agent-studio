@@ -1,6 +1,6 @@
 # D14 · GitLab Code Review 与 Agent 自主检索
 
-**规划已确认，尚未开始。** [D13](day-13.md) 确认后再进入 14.1。D13 的代码、评测方案和验收状态保持原样。[总计划](../../agent-studio-v1-plan.md) · [开发进度](../progress.md) · [审查语料与来源](../../apps/api/corpora/review/README.md)
+**[D13](day-13.md) 已确认，[14.1](#bindings) 已验收，待确认。** 下一步 14.2 混合检索。[总计划](../../agent-studio-v1-plan.md) · [开发进度](../progress.md) · [审查语料与来源](../../apps/api/corpora/review/README.md)
 
 ## 从一条真实请求开始
 
@@ -67,3 +67,32 @@
 | 故障定位 | 分开检查 MR 是否读全、是否选对库、改写是否漏条件、召回是否缺证据、重排是否丢证据、生成是否误引。审查意见由人工核验，单独记录误报和遗漏，不将 Vite 分数当作代码审查准确率。 |
 
 交付时记录复现入口、真实外部调用量、未验证项和面试复盘。D15 复用同一任务验证发布快照与受限委派，D18 用固定 MR 版本和人工核验样例比较审查质量。
+
+<a id="bindings"></a>
+
+## 14.1 实测 · 一轮只能查开局允许、此刻仍授权的那一版
+
+**一句话**　开局记住能看哪几本书、各是哪一版，真正翻书时再查借阅权限。即使中途把权限收回再授予，也要开新一轮才能用新授权。
+
+### 顺着一次审查请求看
+
+1. **人在 Studio 决定范围。** [编辑器](../../apps/studio/src/features/knowledge/KnowledgeBindings.vue)读取真实目录，显示用途和索引修订号。勾选后应用只改本地草稿，点保存才提交。点 × 再保存即撤权。页签冲突时先读远端，只在远端结果上重放本地实际增删。
+2. **保存的是授权。** `PUT /api/agents/{id}/draft` 携带 Agent 的 `revision` 和 `draft.knowledge_base_ids`。[草稿服务](../../apps/api/src/agent_studio/agents/service.py)锁定匹配修订号的 Agent，校验并写入草稿、MCP 与知识库关联。单事务失败一起回滚。省略字段保留原授权，传 `[]` 清空。差量更新保留原授权 ID，撤销后再授予会生成新 ID。只给本机管理请求修改权限，尚未覆盖生产多租户身份认证。
+3. **创建 Turn 固定版本。** [create_turn](../../apps/api/src/agent_studio/runtime/service.py)共享锁定 Agent、独占 Session 行，先检查 request_id。命中则原样返回。新请求核对会话修订号和活跃轮次后，[pin_knowledge](../../apps/api/src/agent_studio/knowledge/bindings.py)按 ID 顺序共享锁定授权库，再读各自最新非空可用索引。若最新索引为空，跳过整个库，禁止回退到历史数据。库 ID、名称、索引 ID、索引修订号、授权 ID 写进同一条 Turn。提交后再调度后台任务。API 返回前四项，授权 ID 留在服务端。修改 Agent 使旧会话不能再创建新轮次，需要新建会话。
+4. **取证时再判权。** [search_for_turn](../../apps/api/src/agent_studio/knowledge/retrieval.py)要求服务端构造的 TurnScope。用 Agent、Session、运行中的 Turn、快照、原授权 ID 与未删除的库核对索引，只在命中的 index_id 中检索。关键词路径在短事务内取候选，释放连接后打分。向量路径先判权，释放连接后请求方舟，回来重新判权才查 pgvector。撤权提交后拒绝新的读取，无法收回已返回的文本。管理中心的独立调试入口读取当前索引，不给模型调用。
+5. **术语区分。** Agent r4 管配置写冲突，库 r1 管索引内容，MR 的 SHA 管被审查的代码。库 r2 发布后同一 Agent 的下一轮可以固定 r2，旧轮次仍读 r1。固定索引只保存引用，依赖旧索引保留。将来做垃圾回收需考虑仍在使用的引用。D15 再处理发布快照。
+
+### 复现与证据
+
+- 两库迁移到 `2c0cb46944fc`。在仓库根运行 `uv run --directory apps/api --locked --offline --env-file ../../infra/.env alembic -x db=agent_studio upgrade head`，把末尾换成 `check` 检查差异。隔离库 `agent_studio_migrations` 验证升、降一级、再升。已有授权或快照时迁移会拒绝降级。实测 studio_app 能插入快照，不能改写快照或指定授权 ID。
+- [代码审查助手](http://127.0.0.1:5176/agents/5575f96f-84f4-4e78-a367-b8b5e90be134) 从 r3 保存到 r4，刷新后前端、Python、Google 三库均 r1，分别 408、569、101 个片段。除绑定字段外草稿内容摘要相同。另 6 个 Agent 无授权，原有 17 个 Turn 均为空快照。Vite 未绑定，留出题未打开。
+- 通过 GitLab MCP 管理试调 `get_merge_request` 两次只读查询 !6 统计和路径。已合并，`bf7e95d331697f01984f36c5f4b227c414a1e25f`，9 个文件，+359 / −8，包含 `scripts/lib/review-agent.mjs` 等。保留 Agent 原有 `list_branches`，未给 Agent 增加 GitLab 权限。未读取完整补丁或生成审查报告。
+- 真实 PostgreSQL 临时事务内，以该 Agent 创建并启动审查 Turn，在服务层直接用 `no-floating-promises`、`asyncio.TaskGroup cancellation`、`What to look for in a code review` 探测三个库，Top 1 分别为 `ts/no-floating-promises`、`python/asyncio-task`、`google/reviewer/looking-for`。此处只测访问范围，未据此判断 MR 存在问题。使用真实导入服务在事务内构建只含 `ts/no-misused-promises` 的 r2，19 个片段全复用。相同查询旧轮命中 r1、新轮只读 r2，指定错误版本被拒绝。另测空索引和软删除，实验全部回滚，开发库仍为 r1。
+- 临时 Agent 真实 HTTP 验收。重复与未知库 422，跨来源修改 403，同修订并发一胜一 409。未绑定、跨 Agent、运行中新增、撤销再授权、取消后的读取均被拒绝。实际方舟 Embedding 1 次 45 Token，向量请求与撤权并发，在二次校验前等待撤权提交，未返回片段，网络阶段和结束时连接池借出 0。另用零库、三库临时草稿分别走 HTTP 创建会话、发起 Turn、幂等重试、查历史。两轮完成，快照一致，方舟对话各 94、97 Token。临时 Agent、会话和轮次已清理。
+- `pnpm api:generate`、`pnpm api:check`、`pnpm build` 通过。针对性执行 `uv run --directory apps/api --locked --offline pytest -q tests/test_turn_lifecycle.py tests/test_openapi.py`，7 项通过。上述数据库竞争用一次性脚本验收，不属于这 7 项。模型自主调工具在 14.4 接入。
+
+### 面试追问
+
+- **有了快照为什么还查授权？** 快照限制权限上限，实时授权允许继续缩小范围。只查快照会让撤权失效，只查实时授权会让旧任务自动获得新权限。
+- **为什么要有独立的授权 ID？** 同一库先撤再授，Agent ID 和库 ID 完全相同。新授权 ID 能区分前后两次许可，旧任务不会复活。
+- **为什么不在事务里等向量？** 远程耗时会占连接和行锁，反过来阻塞撤权。短事务前后各核对一次，既能及时撤权，也不把不确定的网络时延转嫁给数据库。

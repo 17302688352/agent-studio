@@ -33,6 +33,17 @@ class KnowledgeBase(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class KnowledgeGrant(Base):
+    """每次新授权都有独立 ID，撤销后重绑不能恢复旧 Turn 的访问权。"""
+
+    __tablename__ = "agent_knowledge_grants"
+    __table_args__ = (UniqueConstraint("agent_id", "base_id", name="uq_agent_knowledge_base"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=text("gen_random_uuid()"))
+    agent_id: Mapped[UUID] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"))
+    base_id: Mapped[UUID] = mapped_column(ForeignKey("knowledge_bases.id"))
+
+
 # 一次构建与全部下级数据在同一事务提交。不同切分或向量模型各用独立版本。
 class KnowledgeIndex(Base):
     __tablename__ = "knowledge_indexes"

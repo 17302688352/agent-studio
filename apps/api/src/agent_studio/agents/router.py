@@ -34,6 +34,7 @@ from agent_studio.agents.service import (
 from agent_studio.chat import stream_reply
 from agent_studio.chat_http import SSE_RESPONSE, sse_response
 from agent_studio.database import get_session
+from agent_studio.knowledge.bindings import KnowledgeBindingError
 from agent_studio.mcp.bindings import MCPBindingError, list_options
 from agent_studio.mcp.router import local_management
 from agent_studio.mcp.schemas import MCPOptions
@@ -167,6 +168,8 @@ async def save_agent_draft_endpoint(
     session: AsyncSession = Depends(get_session),
 ) -> AgentDraftRead:
     try:
+        if "knowledge_base_ids" in body.draft.model_fields_set and not local_management(request):
+            raise HTTPException(403, "仅允许本机管理知识库授权")
         if "mcp_tools" in body.draft.model_fields_set and not local_management(request):
             raise HTTPException(403, "仅允许本机管理 MCP 工具")
         return await save_agent_draft(session, agent_id, body)
@@ -179,11 +182,14 @@ async def save_agent_draft_endpoint(
                 "msg": "模型不存在或不可用",
             }],
         ) from exc
-    except (SkillBindingError, MCPBindingError) as exc:
+    except (SkillBindingError, MCPBindingError, KnowledgeBindingError) as exc:
+        field = "mcp_tools" if isinstance(exc, MCPBindingError) else "skills"
+        if isinstance(exc, KnowledgeBindingError):
+            field = "knowledge_base_ids"
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=[{
-                "loc": ["body", "draft", "mcp_tools" if isinstance(exc, MCPBindingError) else "skills"],
+                "loc": ["body", "draft", field],
                 "type": "value_error",
                 "msg": str(exc),
             }],
