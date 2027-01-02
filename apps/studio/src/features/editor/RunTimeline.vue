@@ -26,6 +26,7 @@ function toolName(step: RunStep) {
     if (step.mcp_transport === 'stdio' && step.mcp_tool === 'get_github_release') return 'MCP · 查询 GitHub 发布记录'
     return 'MCP · ' + step.mcp_tool
   }
+  if (step.name === 'select_review_sources') return '选择审查知识库'
   if (step.name === 'read_skill') return '激活技能'
   if (step.name === 'read_skill_resource') return '读取技能资料'
   if (step.name === 'get_npm_latest') return '查询 npm 版本'

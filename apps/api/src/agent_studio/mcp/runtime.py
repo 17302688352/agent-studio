@@ -116,10 +116,11 @@ class ToolAccess:
         return self.local.union(self.aliases, (tool.name for tool in self.remote.values()))
 
     # 每轮创建注册表，只共享无激活状态的适配器，技能读取器随后按轮注册。
-    def registry(self) -> ToolRegistry:
+    def registry(self, *, override: RegisteredTool | None = None) -> ToolRegistry:
         registry = build_tool_registry(self.local)
         for tool in self.remote.values():
-            registry.register(tool, origin=tool.origin)
+            adapter = override if override and override.name == tool.name else tool
+            registry.register(adapter, origin=tool.origin)
         return registry
 
     def skill_prompt(self) -> str:

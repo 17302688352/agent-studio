@@ -24,7 +24,7 @@ def get_available_tools(
 
 # 日志和调试事件只展示服务端已知的工具名，避免直接透出模型生成的字符串。
 def public_tool_name(name: str) -> str:
-    if name in ("get_npm_latest", "get_github_release", "read_skill", "read_skill_resource"):
+    if name in ("get_npm_latest", "get_github_release", "read_skill", "read_skill_resource", "select_review_sources"):
         return name
     return "unknown"
 

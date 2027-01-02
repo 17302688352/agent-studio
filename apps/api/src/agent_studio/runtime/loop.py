@@ -50,6 +50,13 @@ def tool_outcome(
         # MCP 结果可来自第三方，仅展示受控摘要，禁止把原始响应或任意链接写入历史。
         if step.mcp_server_id is not None:
             fields = {}
+            summary = "MCP 工具执行成功"
+            if step.mcp_tool == "get_merge_request" and isinstance(data.get("patches"), list):
+                head = data.get("diffHeadSha")
+                pages = data.get("pages")
+                if isinstance(head, str) and len(head) >= 8 and all(c in "0123456789abcdef" for c in head) and type(pages) is int:
+                    status = "完整" if data.get("complete") is True else "部分"
+                    summary = f"{head[:8]} · {pages} 页 · 已读 {len(data['patches'])} 个文件 · {status}"
             if (step.mcp_transport == "stdio" or step.mcp_server_id == DEPENDENCY_SERVER_ID) and step.mcp_tool in (
                 "get_npm_latest", "get_github_release",
             ):
@@ -64,7 +71,7 @@ def tool_outcome(
                 )):
                     fields["source"] = source
             return step.model_copy(update=dict(
-                state="success", duration_ms=duration_ms, summary="MCP 工具执行成功", **fields,
+                state="success", duration_ms=duration_ms, summary=summary, **fields,
             ))
         if step.name == "read_skill":
             name = data.get("name")
@@ -78,6 +85,9 @@ def tool_outcome(
                     summary = "用户指定技能"
                 if isinstance(name, str) and name:
                     summary = f"{summary} {name}"
+        elif step.name == "select_review_sources":
+            names = data["sources"].values()
+            summary = "候选 · " + "、".join(names) if names else "本次跳过知识库检索"
         elif step.name == "read_skill_resource":
             summary = (
                 "引用资源已加载"

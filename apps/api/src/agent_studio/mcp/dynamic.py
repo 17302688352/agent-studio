@@ -1,5 +1,6 @@
 """按 Turn 装配目录，真正选中某个工具时才建立连接。"""
 from collections.abc import Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -53,8 +54,9 @@ class BoundTool:
             if await db.scalar(query) is None:
                 raise ToolExecutionError("TOOL_FORBIDDEN", "MCP 授权已撤销、服务不可用或工具版本已变化")
 
-    # 排队期间可能撤权，发现期间也可能发生变更。最后一次检查后才允许 tools/call。
-    async def invoke(self, arguments: str) -> Mapping[str, object]:
+    # 一次业务调用可在同一条连接内翻页。只开放已授权、指纹匹配的工具，每次 RPC 前重查权限。
+    @asynccontextmanager
+    async def connect(self):
         await self.check_grant()
         snapshot = ServerDetail(**self.server.model_dump(), tools=[self.tool])
         try:
@@ -62,10 +64,18 @@ class BoundTool:
                 live = next((d for d in definitions if d.name == self.tool.name), None)
                 if live is None or live.fingerprint != self.tool.fingerprint:
                     raise ToolExecutionError("MCP_REVIEW_REQUIRED", "远端工具已变化，请刷新目录并重新确认授权")
-                await self.check_grant()
-                return await adapters[self.tool.name].invoke(arguments)
+
+                async def call(arguments: str) -> Mapping[str, object]:
+                    await self.check_grant()
+                    return await adapters[self.tool.name].invoke(arguments)
+
+                yield call
         except ManagementError as exc:
             raise ToolExecutionError(exc.problem.code, exc.problem.message) from exc
+
+    async def invoke(self, arguments: str) -> Mapping[str, object]:
+        async with self.connect() as call:
+            return await call(arguments)
 
 
 # 已确认的草稿快照和实时授权取交集。本轮不追加新权限，映射名也不能单独变成可调用工具。
