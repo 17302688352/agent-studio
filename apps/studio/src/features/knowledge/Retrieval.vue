@@ -13,6 +13,7 @@ const method = ref<Mode | 'both'>('both')
 const query = ref('')
 const version = ref('')
 const count = ref(5)
+const preferHnsw = ref(false)
 const versions = computed(() => [...new Set(props.base.files.flatMap(d => d.source_version ? [d.source_version] : []))].sort().reverse())
 const channels = computed(() => modes.filter(m => method.value === 'both' || method.value === m))
 const results = ref<Partial<Record<Mode, SearchResult>>>({})
@@ -27,7 +28,7 @@ function reset() {
   results.value = {}
   errors.value = {}
 }
-watch([method, query, version, count], reset, { flush: 'sync' })
+watch([method, query, version, count, preferHnsw], reset, { flush: 'sync' })
 onBeforeUnmount(reset)
 
 // 锁定同一问题、修订号和筛选条件，各自完成即展示，慢请求不能覆盖新问题。
@@ -41,7 +42,9 @@ async function run() {
     source_version: version.value || null, expected_revision: props.base.revision }
   await Promise.all(channels.value.map(async mode => {
     try {
-      const response = await searchBase(props.base.id, { ...body, mode }, signal)
+      const response = await searchBase(props.base.id, {
+        ...body, mode, prefer_hnsw: mode === 'vector' && preferHnsw.value,
+      }, signal)
       if (!signal.aborted) results.value[mode] = response
     } catch (e) {
       if (!signal.aborted) errors.value[mode] = failure(e)
@@ -68,6 +71,10 @@ async function run() {
         </select>
         <select v-model="count" aria-label="返回数量">
           <option v-for="k in [3,5,10,20]" :key="k" :value="k">前 {{ k }} 条</option>
+        </select>
+        <select v-if="method !== 'keyword' && base.dimensions === 1024" v-model="preferHnsw" aria-label="向量搜索方式"
+          title="小知识库可能仍走精确扫描">
+          <option :value="false">精确搜索</option><option :value="true">优先 HNSW</option>
         </select>
       </div>
     </form>

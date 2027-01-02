@@ -1341,6 +1341,12 @@ export interface components {
              * @enum {string}
              */
             mode: "keyword" | "vector";
+            /**
+             * Prefer Hnsw
+             * @description 允许规划器使用 1024 维 HNSW，默认精确检索
+             * @default false
+             */
+            prefer_hnsw: boolean;
             /** Query */
             query: string;
             /** Source Version */

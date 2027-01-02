@@ -77,6 +77,7 @@ class SearchQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
     query: Text = Field(max_length=512)
     mode: Literal["keyword", "vector"]
+    prefer_hnsw: bool = Field(default=False, description="允许规划器使用 1024 维 HNSW，默认精确检索")
     expected_revision: int = Field(ge=0)
     top_k: int = Field(default=5, ge=1, le=20)
     source_version: Text | None = Field(default=None, max_length=100)

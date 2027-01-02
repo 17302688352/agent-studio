@@ -9,6 +9,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Index,
     String,
     Text,
     UniqueConstraint,
@@ -136,3 +137,14 @@ class KnowledgeChunk(Base):
     dimensions: Mapped[int]
     embedding: Mapped[list[float]] = mapped_column(VECTOR())
     embedding_key: Mapped[str | None] = mapped_column(String(64), index=True)
+
+
+# 原列支持不同维度。只为 1024 维建立余弦图索引，查询必须使用同一表达式。
+Index(
+    "ix_knowledge_chunks_cosine_1024",
+    KnowledgeChunk.embedding.cast(VECTOR(1024)).label("embedding_1024"),
+    postgresql_using="hnsw",
+    postgresql_ops={"embedding_1024": "vector_cosine_ops"},
+    postgresql_where=KnowledgeChunk.dimensions == 1024,
+    postgresql_with={"m": 16, "ef_construction": 64},
+)

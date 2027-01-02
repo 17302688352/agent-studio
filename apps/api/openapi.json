@@ -1707,6 +1707,12 @@
             "title": "Mode",
             "type": "string"
           },
+          "prefer_hnsw": {
+            "default": false,
+            "description": "允许规划器使用 1024 维 HNSW，默认精确检索",
+            "title": "Prefer Hnsw",
+            "type": "boolean"
+          },
           "query": {
             "maxLength": 512,
             "minLength": 1,

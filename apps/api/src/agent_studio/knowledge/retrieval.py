@@ -3,7 +3,8 @@
 from time import perf_counter
 from uuid import UUID
 
-from sqlalchemy import select
+from pgvector.sqlalchemy import VECTOR
+from sqlalchemy import literal_column, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_studio.knowledge.embedding import ArkEmbedder, EmbeddingUsage
@@ -39,6 +40,67 @@ def _hit(row, score: float) -> SearchHit:
     )
 
 
+# 关键词和向量共享候选范围，外层只读取命中片段的引用信息。
+def candidates_for(index_id: UUID, source_version: str | None = None):
+    stmt = (
+        select(
+            *passage_columns,
+            Chunk.document_id,
+            Doc.title,
+            Doc.source_key,
+            Doc.source_version,
+            Doc.source_url,
+        )
+        .join(Doc, Doc.id == Chunk.document_id)
+        .where(Chunk.index_id == index_id)
+    )
+    if source_version:
+        stmt = stmt.where(Doc.source_version == source_version)
+    return stmt
+
+
+# 精确路径用原列。近似路径保留裸距离升序和 LIMIT，让规划器可以选中部分表达式索引。
+def vector_statement(
+    index_id: UUID,
+    vector: list[float],
+    k: int,
+    source_version: str | None = None,
+    *,
+    approximate: bool = False,
+):
+    candidates = candidates_for(index_id, source_version)
+    tie = (Doc.source_key, Chunk.ordinal)
+    if not approximate:
+        distance = Chunk.embedding.cosine_distance(vector)
+        return candidates.add_columns(distance.label("distance")).order_by(distance, *tie).limit(k)
+
+    if len(vector) != 1024:
+        raise ValueError("HNSW 索引仅支持 1024 维")
+    distance = Chunk.embedding.cast(VECTOR(1024)).cosine_distance(vector)
+    nearest = select(Chunk.id, distance.label("distance")).where(
+        Chunk.index_id == index_id, Chunk.dimensions == literal_column("1024")
+    )
+    if source_version:
+        nearest = nearest.where(
+            Chunk.document_id.in_(
+                select(Doc.id).where(Doc.index_id == index_id, Doc.source_version == source_version)
+            )
+        )
+    # 多取少量候选再做同分排序，避免在图搜索的 ORDER BY 内额外添加排序键。
+    pool = nearest.order_by(distance).limit(2 * k).subquery()
+    return (
+        candidates.join(pool, pool.c.id == Chunk.id)
+        .add_columns(pool.c.distance)
+        .order_by(pool.c.distance, *tie)
+        .limit(k)
+    )
+
+
+# HNSW 先走图再过滤库和版本。只在当前事务中允许继续扫描，避免污染连接池。
+async def enable_iterative_scan(session: AsyncSession) -> None:
+    await session.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
+
+
 # 两种方法共用版本过滤和稳定的同分顺序，便于逐条比较证据。
 async def search(
     sessions: async_sessionmaker[AsyncSession],
@@ -64,20 +126,7 @@ async def search(
             raise RevisionConflict("索引已更新，请刷新后再检索")
         if not index:
             return result([])
-        candidates = (
-            select(
-                *passage_columns,
-                Chunk.document_id,
-                Doc.title,
-                Doc.source_key,
-                Doc.source_version,
-                Doc.source_url,
-            )
-            .join(Doc, Doc.id == Chunk.document_id)
-            .where(Chunk.index_id == index.id)
-        )
-        if body.source_version:
-            candidates = candidates.where(Doc.source_version == body.source_version)
+        candidates = candidates_for(index.id, body.source_version)
         tie = (Doc.source_key, Chunk.ordinal)
         if body.mode == "keyword":
             rows = (await session.execute(candidates.order_by(*tie))).all()
@@ -96,14 +145,14 @@ async def search(
         raise RevisionConflict("向量模型与索引不一致，请检查模型配置")
     key = embedder.key(body.query)
     vector = (await embedder.embed_many({key: body.query}, usage))[key]
-    distance = Chunk.embedding.cosine_distance(vector)
     async with sessions() as session:
         latest = await current_index(session, base_id)
         if not latest or latest.id != index.id:
             raise RevisionConflict("检索期间索引已更新，请刷新后重试")
+        approximate = body.prefer_hnsw and index.dimensions == 1024
+        if approximate:
+            await enable_iterative_scan(session)
         rows = await session.execute(
-            candidates.add_columns(distance.label("distance"))
-            .order_by(distance, *tie)
-            .limit(body.top_k)
+            vector_statement(index.id, vector, body.top_k, body.source_version, approximate=approximate)
         )
         return result([_hit(row, 1 - float(row.distance)) for row in rows])
